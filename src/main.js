@@ -101,6 +101,59 @@ const menuMusic = new Audio(`${import.meta.env.BASE_URL}cotonou_sprint.mp3`);
 menuMusic.loop = true;
 menuMusic.preload = 'auto';
 menuMusic.volume = 0.28;
+
+// Sons du moteur : les deux pistes tournent en boucle et leurs volumes sont fondus
+// progressivement selon la vitesse réelle. Le son haut régime est réservé au turbo du mode Défi.
+const engineIdleAudio = new Audio(`${import.meta.env.BASE_URL}motorcycle_engine_1.wav`);
+const engineAccelerationAudio = new Audio(`${import.meta.env.BASE_URL}motorcycle_engine_1_acceleration.wav`);
+for (const audio of [engineIdleAudio, engineAccelerationAudio]) {
+  audio.loop = true;
+  audio.preload = 'auto';
+}
+engineIdleAudio.volume = 0.32;
+engineAccelerationAudio.volume = 0;
+let engineAudioPlaying = false;
+
+function startEngineAudio() {
+  if (engineAudioPlaying || document.visibilityState !== 'visible') return;
+  engineAudioPlaying = true;
+  for (const audio of [engineIdleAudio, engineAccelerationAudio]) {
+    audio.play().catch((error) => {
+      engineAudioPlaying = false;
+      console.warn('Son du moteur non démarré :', audio.currentSrc, error);
+    });
+  }
+}
+
+function stopEngineAudio(reset = false) {
+  engineAudioPlaying = false;
+  for (const audio of [engineIdleAudio, engineAccelerationAudio]) {
+    audio.pause();
+    if (reset) audio.currentTime = 0;
+  }
+}
+
+function updateEngineAudio(delta) {
+  const shouldPlay = started && !paused && !gameOver && !inMenu && document.visibilityState === 'visible';
+  if (!shouldPlay) {
+    if (engineAudioPlaying) stopEngineAudio();
+    return;
+  }
+  if (!engineAudioPlaying) startEngineAudio();
+
+  // Le son haut régime n'est mélangé qu'en Défi, lorsque la moto bike_1 utilise son turbo.
+  // En Livraison, le bouton reste un frein et cette piste demeure silencieuse.
+  const turbo = gameMode === 'challenge' && bikeName === 'bike_1';
+  const highRpm = turbo
+    ? THREE.MathUtils.clamp((speed - SPEED) / (BOOST_SPEED - SPEED), 0, 1)
+    : 0;
+  const blend = Math.min(1, delta * 4);
+  const idleTarget = 0.32 * (1 - highRpm * 0.8);
+  const accelerationTarget = 0.5 * highRpm;
+  engineIdleAudio.volume += (idleTarget - engineIdleAudio.volume) * blend;
+  engineAccelerationAudio.volume += (accelerationTarget - engineAccelerationAudio.volume) * blend;
+}
+
 let menuMusicUnlocked = false;
 const MUSIC_SETTING_KEY = 'ctnrace-music-enabled';
 let musicEnabled = true;
@@ -142,8 +195,13 @@ function resumeMenuMusicForActiveWindow() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') pauseMenuMusicForInactiveWindow();
-  else resumeMenuMusicForActiveWindow();
+  if (document.visibilityState === 'hidden') {
+    pauseMenuMusicForInactiveWindow();
+    stopEngineAudio();
+  } else {
+    resumeMenuMusicForActiveWindow();
+    if (started && !paused && !gameOver && !inMenu) startEngineAudio();
+  }
 });
 window.addEventListener('blur', pauseMenuMusicForInactiveWindow);
 window.addEventListener('focus', resumeMenuMusicForActiveWindow);
@@ -797,6 +855,8 @@ let paused = false;
 
 function setPaused(value) {
   paused = value;
+  if (paused) stopEngineAudio();
+  else if (started && !gameOver && !inMenu) startEngineAudio();
   // Livraison : la distance parcourue n'est plus dans le HUD (remplacée par l'argent), elle est ici
   pauseDistance.textContent = `Distance parcourue : ${Math.floor(distance)} m`;
   pausePanel.hidden = !paused;
@@ -814,6 +874,7 @@ function togglePause() {
 let gameOver = false;
 
 function endGame(reason = '') {
+  stopEngineAudio();
   gameOver = true;
   const finished = reason === 'Circuit terminé !';
   gameOverTitle.textContent = finished ? 'Course terminée' : 'Game Over';
@@ -826,6 +887,7 @@ function endGame(reason = '') {
 }
 
 function restart() {
+  stopEngineAudio(true);
   setBrakeLight(false);
   distance = 0;
   gameTime = 0;
@@ -1389,6 +1451,7 @@ function parkedUturn() {
   if (paused || gameOver || inMenu || !canParkedUturn()) return;
   if (!activeTrack.uturnHere(playerS, parkedSide)) return;
   started = true;
+  startEngineAudio();
   startHint.hidden = true;
   currentLane = parkedSide > 0 ? laneCount() - 1 : firstLane();
   startLaneChange();
@@ -1463,6 +1526,7 @@ function steer(direction) {
   if (!started) {
     if (deliveryState || direction !== -parkedSide) return; // pas pendant la livraison
     started = true;
+    startEngineAudio();
     startHint.hidden = true;
     currentLane = parkedSide > 0 ? laneCount() - 1 : firstLane();
     startLaneChange();
@@ -2071,6 +2135,7 @@ function animate(timestamp) {
   } else updateCamera(delta);
 
   applySpeedEffect(delta, speedEffect);
+  updateEngineAudio(delta);
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
