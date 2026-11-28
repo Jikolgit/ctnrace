@@ -205,6 +205,10 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('blur', pauseMenuMusicForInactiveWindow);
 window.addEventListener('focus', resumeMenuMusicForActiveWindow);
+window.addEventListener('blur', stopEngineAudio);
+window.addEventListener('focus', () => {
+  if (started && !paused && !gameOver && !inMenu) startEngineAudio();
+});
 
 // Le clic sur « Jouer » autorise la lecture audio du menu.
 document.getElementById('start-game').addEventListener('click', playMenuMusic);
