@@ -8,11 +8,12 @@ import { LANE_COUNT, LANE_WIDTH, ROAD_HALF_WIDTH, SIDEWALK_WIDTH, SIDEWALK_HEIGH
 import { createSmoke } from './smoke.js';
 import { createCity } from './city.js';
 import { createTrack } from './track.js';
+import { createCircuitTrack, createCircuitRoad } from './circuitTrack.js';
 import { toToon, addOutline } from './toon.js';
-import { createObstacles } from './obstacles.js';
 import { buildGraph, createNetworkTrack, UTURN } from './network.js';
 import { createDeliveryCity } from './deliveryCity.js';
 import { createMinimap } from './minimap.js';
+import { createCircuitMinimap } from './circuitMinimap.js';
 import { createFuelCans } from './fuelCans.js';
 import {
   CITY_COUNT,
@@ -38,10 +39,11 @@ import { createCameraTuner } from './cameraTuner.js';
 import { getMoney, addMoney, setMoney } from './wallet.js';
 import { FRIC_PACKS, formatFric, setFric } from './fric.js';
 import { STATIONS, MAP_WIDTH, MAP_HEIGHT } from './deliveryMap.js';
-import { atlas } from './atlas.js';
+import { atlas, characterAtlas, motoAtlas } from './atlas.js';
 import { glbLoading, hideLoadingScreen } from './loadingScreen.js';
 import { createGarage, savedBike, saveBike } from './garage.js';
-import { createSpeedometer, updateSpeedometer } from './speedometer.js';
+import { createSpeedometer, updateSpeedometer, setSpeedometerLimit } from './speedometer.js';
+import { createSpeedLines } from './speedLines.js';
 
 const canvas = document.getElementById('game');
 const distanceDisplay = document.getElementById('distance');
@@ -55,6 +57,7 @@ const pausePanel = document.getElementById('pause-menu');
 const resumeButton = document.getElementById('resume');
 const pauseMenuButton = document.getElementById('pause-to-menu');
 const gameOverPanel = document.getElementById('gameover');
+const gameOverTitle = document.getElementById('gameover-title');
 const finalDistance = document.getElementById('final-distance');
 const restartButton = document.getElementById('restart');
 const arrowLeft = document.getElementById('arrow-left');
@@ -106,13 +109,28 @@ const FOG_FAR = 85;
 scene.fog = new THREE.Fog(scene.background, FOG_NEAR, FOG_FAR);
 
 // Caméra
+const BASE_FOV = 70;
 const camera = new THREE.PerspectiveCamera(
-  70,
+  BASE_FOV,
   window.innerWidth / window.innerHeight,
   0.1,
   200
 );
 camera.position.set(0, 3, 6);
+// Les traînées de vitesse sont des enfants de la caméra : elle doit donc faire partie de la scène.
+scene.add(camera);
+const speedLines = createSpeedLines(camera);
+
+// Traînées blanches sur les bords + léger élargissement du champ de vision pendant le turbo.
+// Le module lisse déjà l'intensité, ce qui fait disparaître les traits progressivement au relâchement.
+function applySpeedEffect(delta, target) {
+  const intensity = speedLines.update(delta, target);
+  const fov = BASE_FOV + 6 * intensity;
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = THREE.MathUtils.damp(camera.fov, fov, 4, delta);
+    camera.updateProjectionMatrix();
+  }
+}
 
 // Caméra sur un demi-cercle horizontal centré sur le milieu de la route, devant la moto :
 // quand la moto change de couloir, la caméra glisse sur l'arc et regarde toujours ce point.
@@ -186,6 +204,11 @@ function updateCamera(delta) {
   }
 
   // Retard dans les virages : tout le placement de la caméra pivote autour du joueur
+  // Le circuit fermé repasse par le même cap après un tour : theta peut différer de 2π d'un tronçon
+  // à l'autre. On place d'abord la caméra dans le même « tour » que la moto ; sans cela, l'amortissement
+  // traverserait les 2π et la caméra ferait un tour complet autour du joueur en fin de virage.
+  const headingTurns = Math.round((playerHeading - cameraHeading) / (Math.PI * 2));
+  cameraHeading += headingTurns * Math.PI * 2;
   cameraHeading = THREE.MathUtils.damp(cameraHeading, playerHeading, CAMERA_TURN_DAMPING, delta);
   const lag = cameraHeading - playerHeading;
   camera.position.applyAxisAngle(Y_AXIS, lag);
@@ -254,8 +277,17 @@ const track = createTrack({
   },
 });
 
-const START_S = 20; // position de départ sur le parcours (laisse un peu de route derrière)
+// Circuit fermé du mode Défi (forme ovale de circuit_1.svg)
+const circuitWorld = new THREE.Group();
+circuitWorld.visible = false;
+world.add(circuitWorld);
+const circuitTrack = createCircuitTrack();
+createCircuitRoad(circuitWorld, circuitTrack);
+const circuitMinimap = createCircuitMinimap(document.getElementById('circuit-minimap'), circuitTrack);
+
+const START_S = circuitTrack.start; // ligne de départ / arrivée du circuit
 let playerS = START_S;
+let lapStart = START_S;
 let playerHeading = 0; // direction du joueur (theta du parcours)
 track.update(playerS);
 
@@ -304,8 +336,8 @@ function placeStationsIfReady() {
   stationsPlaced = true;
 }
 
-// Parcours du mode en cours : track (Défis) ou network (Livraison)
-let activeTrack = track;
+// Parcours du mode en cours : circuitTrack (Défis) ou network (Livraison)
+let activeTrack = circuitTrack;
 
 // Couloirs de la rue où se trouve le joueur : 3 (petite rue pavée) ou 4 (grande route goudronnée)
 const laneCount = () => activeTrack.legAt(playerS).lanes ?? LANE_COUNT;
@@ -414,8 +446,9 @@ player.add(headlight, headlight.target);
 const BIKE_HEADLIGHT_GLOW = 1.6;
 const BIKE_TAIL_NIGHT = 0.5;
 const BIKE_TAIL_BRAKE = 2;
-let bikeHeadlightMaterial = null; // créés au chargement du GLB (versions cartoon de l'atlas)
-let bikeTaillightMaterial = null;
+// Un jeu de matériaux par texture de moto (bikeTXT.jpg et all_moto_txt.jpg), créés au chargement du GLB.
+let bikeHeadlightMaterials = [];
+let bikeTaillightMaterials = [];
 let lightsAtNight = false;
 let brakeLightOn = false;
 
@@ -423,10 +456,12 @@ const BIKE_TAIL_BRAKE_TINT = new THREE.Color(0xff3020); // le jour, la pièce cl
 const WHITE = new THREE.Color(0xffffff);
 
 function updateBikeLights() {
-  if (bikeHeadlightMaterial) bikeHeadlightMaterial.emissiveIntensity = lightsAtNight ? BIKE_HEADLIGHT_GLOW : 0;
-  if (bikeTaillightMaterial) {
-    bikeTaillightMaterial.emissiveIntensity = brakeLightOn ? BIKE_TAIL_BRAKE : lightsAtNight ? BIKE_TAIL_NIGHT : 0;
-    bikeTaillightMaterial.color.copy(brakeLightOn ? BIKE_TAIL_BRAKE_TINT : WHITE);
+  for (const material of bikeHeadlightMaterials) {
+    material.emissiveIntensity = lightsAtNight ? BIKE_HEADLIGHT_GLOW : 0;
+  }
+  for (const material of bikeTaillightMaterials) {
+    material.emissiveIntensity = brakeLightOn ? BIKE_TAIL_BRAKE : lightsAtNight ? BIKE_TAIL_NIGHT : 0;
+    material.color.copy(brakeLightOn ? BIKE_TAIL_BRAKE_TINT : WHITE);
   }
 }
 
@@ -442,39 +477,100 @@ const wheels = []; // roues de la moto en cours
 const smoke = createSmoke(scene);
 const exhaustWorld = new THREE.Vector3();
 
-// Atlas de textures (moto + pilote) : cases de couleur unie et visage dessiné du pilote.
+// Atlas bikeTXT (Baraj, voitures, décor), charactertxt (new_character) et all_moto_txt (moto_1, moto_2, moto_3, tricycle_1).
 // Filtrage lissé pour le visage ; les UV des couleurs visent le centre des cases, donc pas de fondu.
-atlas.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+atlas.anisotropy = maxAnisotropy;
+motoAtlas.anisotropy = maxAnisotropy;
 const atlasMaterial = applyWorldBend(
   new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.65, metalness: 0 })
 );
-const toonAtlasMaterial = toToon(new THREE.MeshStandardMaterial({ map: atlas })); // ancienne moto
-// Roues de la MotoCub (bike_1) : pièces sans UV dans le GLB (elles prendraient la couleur du coin de l'atlas),
-// en noir uni à la place
-const BIKE_1_WHEELS = /^(MotoCub_Roue_Avant|bike_1_Roue_Arriere)$/;
-const toonWheelMaterial = toToon(new THREE.MeshStandardMaterial({ color: 0x1c1c1c }));
+const toonAtlasMaterial = toToon(new THREE.MeshStandardMaterial({ map: atlas })); // Baraj
+const toonMotoMaterial = toToon(new THREE.MeshStandardMaterial({ map: motoAtlas })); // moto_1/2/3, tricycle_1
+const toonCharacterMaterial = toToon(new THREE.MeshStandardMaterial({ map: characterAtlas })); // new_character
+// Matériaux de feux, un par atlas : le phare et le feu arrière gardent la texture de leur modèle.
+const bikeHeadlightMaterial = toToon(new THREE.MeshStandardMaterial({ map: atlas, emissive: 0xfff2d0 }));
+const bikeTaillightMaterial = toToon(new THREE.MeshStandardMaterial({ map: atlas, emissive: 0xff2a1a }));
+const motoHeadlightMaterial = toToon(new THREE.MeshStandardMaterial({ map: motoAtlas, emissive: 0xfff2d0 }));
+const motoTaillightMaterial = toToon(new THREE.MeshStandardMaterial({ map: motoAtlas, emissive: 0xff2a1a }));
+bikeHeadlightMaterials = [bikeHeadlightMaterial, motoHeadlightMaterial];
+bikeTaillightMaterials = [bikeTaillightMaterial, motoTaillightMaterial];
 
-// Motos jouables : chacune a sa pose de pilote (animation du GLB) et sa position de pilote
+// Motos jouables : la clé reste l'identifiant sauvegardé, `models` liste les nœuds racine du GLB à regrouper.
+// Toutes les motos issues de Blender utilisent all_moto_txt.jpg ; Baraj garde bikeTXT.jpg.
+const motoMaterials = {
+  bodyMaterial: toonMotoMaterial,
+  headlightMaterial: motoHeadlightMaterial,
+  taillightMaterial: motoTaillightMaterial,
+};
+// `new_character` n'a pas la même origine que l'ancien `Character_Rig` : dans Blender sa racine est
+// 0,904 m au-dessus de moto_1 et centrée dessus, contre (0, 0.03, 0.355) pour l'ancien pilote.
+// Ce décalage conserve les réglages de position propres à chaque moto.
+const RIDER_ROOT_OFFSET = new THREE.Vector3(0, 0.874, -0.35);
 const BIKES = {
   bike_2: {
-    // ancienne moto (« Moto » avant octobre 2026)
+    // Baraj (ancienne moto « Moto »)
+    models: ['bike_2'],
     wheels: ['bike_2_Wheel_Front', 'bike_2_Wheel_Rear'],
     wheelRadius: 0.31,
     spinSign: -1,
     rotationY: 0,
     exhaust: new THREE.Vector3(0.17, 0.3, 0.95),
     riderPosition: new THREE.Vector3(0, 0.133, 0.355),
-    ride: 'Ride',
+    ride: 'Ride_moto_1',
+    bodyMaterial: toonAtlasMaterial,
+    headlightMaterial: bikeHeadlightMaterial,
+    taillightMaterial: bikeTaillightMaterial,
   },
   bike_1: {
-    // MotoCub (« MotoCub » avant octobre 2026)
-    wheels: ['MotoCub_Roue_Avant', 'bike_1_Roue_Arriere'],
-    wheelRadius: 0.265,
-    spinSign: 1, // la MotoCub est retournée : l'axe local des roues est inversé
-    rotationY: Math.PI, // modélisée avant vers +Z : on la retourne vers la route (-Z)
-    exhaust: new THREE.Vector3(0.225, 0.29, 0.92),
-    riderPosition: new THREE.Vector3(0, 0.038, 0.065),
-    ride: 'Ride_MotoCub',
+    // Rave 110 : Empty plain axes `moto_1` et ses enfants
+    models: ['moto_1'],
+    wheels: ['moto_1_wheel_1', 'moto_1_wheel_2'], // wheel_1 = avant, wheel_2 = arrière
+    wheelRadius: 0.315, // diamètre Blender 0,629 m
+    spinSign: -1,
+    wheelAxis: 'y', // axes des roues redressés par une rotation -90° autour de Z dans le GLB
+    rotationY: 0, // avant vers -Z, comme bike_2
+    exhaust: new THREE.Vector3(0.22, 0.3, 0.95),
+    riderPosition: new THREE.Vector3(0, 0.03, 0.355),
+    ride: 'Ride_moto_1', // pose assise exportée pour new_character
+    ...motoMaterials,
+  },
+  moto_2: {
+    models: ['moto_2'],
+    wheels: ['moto_2_wheel_1', 'moto_2_wheel_2'],
+    wheelRadius: 0.315,
+    spinSign: -1,
+    wheelAxis: 'y',
+    rotationY: 0,
+    exhaust: new THREE.Vector3(0.22, 0.3, 0.95),
+    riderPosition: new THREE.Vector3(0, 0.03, 0.355),
+    ride: 'Ride_moto_1',
+    ...motoMaterials,
+  },
+  moto_3: {
+    models: ['moto_3'],
+    wheels: ['moto_3_wheel_1', 'moto_3_wheel_2'],
+    wheelRadius: 0.355, // rayon des roues du GLB (front 0,351 m / rear 0,367 m)
+    spinSign: -1,
+    wheelAxis: 'y',
+    rotationY: 0,
+    exhaust: new THREE.Vector3(0.22, 0.35, 0.9),
+    riderPosition: new THREE.Vector3(0, 0.05, 0.35),
+    ride: 'Ride_moto_1',
+    ...motoMaterials,
+  },
+  tricycle_1: {
+    // Nouveau GLB : les roues et la direction sont des enfants de `tricycle_1`.
+    models: ['tricycle_1'],
+    wheels: ['tricycle_1_Wheel_Front', 'tricycle_1_Wheel_Rear'],
+    wheelRadius: 0.285,
+    spinSign: 1, // la racine du tricycle est tournée de 180° dans le GLB
+    wheelAxis: 'x',
+    rotationY: 0,
+    exhaust: new THREE.Vector3(0.25, 0.35, 0.85),
+    riderPosition: new THREE.Vector3(0, 0.12, 0.2),
+    ride: 'Ride_moto_1',
+    ...motoMaterials,
   },
 };
 const DEFAULT_BIKE = 'bike_1';
@@ -482,12 +578,13 @@ const DEFAULT_BIKE = 'bike_1';
 const BIKE_CARDS = [
   { name: 'bike_1', label: 'Rave 110', desc: 'Petite moto rouge, maniable en ville.' },
   { name: 'bike_2', label: 'Baraj', desc: 'La première moto du jeu.' },
+  { name: 'moto_2', label: 'Moto 2', desc: 'Une autre moto de la collection.' },
+  { name: 'moto_3', label: 'Moto 3', desc: 'Une moto plus imposante.' },
+  { name: 'tricycle_1', label: 'Tricycle 1', desc: 'Un tricycle pour varier les balades.' },
 ];
 let bikeName = savedBike(Object.keys(BIKES)) ?? DEFAULT_BIKE;
 let bike = BIKES[bikeName];
 let selectBike = null; // défini une fois le modèle chargé
-
-let obstacles = null; // créé une fois le modèle de voiture chargé
 
 new GLTFLoader().load(
   `${import.meta.env.BASE_URL}models.glb`,
@@ -518,51 +615,67 @@ new GLTFLoader().load(
       lampTemplate.position.set(0, 0, 0);
       placeLampsIfReady();
     }
-    // models.glb contient tous les modèles du projet (décor, autres motos, tricycle…), placés côte à côte dans
-    // Blender. Seules les deux motos jouables et le pilote doivent suivre le joueur : on retire tous les autres
-    // nœuds racine, sinon ils s'affichent tous pendant la partie. Les modèles retirés restent dans le GLB et sont
-    // toujours visibles dans la page /modeles.
-    const PLAYER_MODELS = new Set(['bike_1', 'bike_2', 'Character_Rig']);
+    // models.glb contient tous les modèles du projet (décor, voitures…), placés côte à côte dans Blender.
+    // Seules les motos jouables et le pilote doivent suivre le joueur : on retire tous les autres nœuds racine.
+    const PLAYER_MODELS = new Set(['new_character']);
+    for (const config of Object.values(BIKES)) {
+      for (const name of config.models) PLAYER_MODELS.add(name);
+    }
     for (const child of [...moto.children]) {
       if (!PLAYER_MODELS.has(child.name)) moto.remove(child);
     }
 
-    const rider = moto.getObjectByName('Character_Rig');
+    // Chaque moto est regroupée dans un Group (utile si un modèle a plusieurs racines dans le GLB).
+    // Les positions Blender sont annulées ; l'orientation propre au modèle est conservée dans chaque racine.
+    const bikeGroups = new Map();
+    for (const [key, config] of Object.entries(BIKES)) {
+      const group = new THREE.Group();
+      group.name = `BIKE_${key}`;
+      group.rotation.y = config.rotationY;
+      for (const name of config.models) {
+        const object = moto.getObjectByName(name);
+        if (!object) continue;
+        object.removeFromParent();
+        object.position.set(0, 0, 0); // placées côte à côte dans Blender
+        group.add(object);
+      }
+      moto.add(group);
+      bikeGroups.set(key, group);
+    }
+
+    const rider = moto.getObjectByName('new_character');
+    const riderMeshes = new Set();
+    rider?.traverse((child) => { if (child.isMesh) riderMeshes.add(child); });
     const mixer = new THREE.AnimationMixer(moto);
 
     // Affiche une moto, cache les autres, et assied le pilote avec la pose propre à cette moto
     selectBike = (name) => {
       bikeName = name;
       bike = BIKES[name];
-      for (const [key, config] of Object.entries(BIKES)) {
-        const object = moto.getObjectByName(key);
-        if (!object) continue;
-        object.visible = key === name;
-        object.position.set(0, 0, 0); // les motos sont placées côte à côte dans Blender
-        object.rotation.y = config.rotationY;
-      }
+      for (const [key, group] of bikeGroups) group.visible = key === name;
       wheels.length = 0;
       for (const wheelName of bike.wheels) wheels.push(moto.getObjectByName(wheelName));
 
-      rider.position.copy(bike.riderPosition);
+      rider.position.copy(bike.riderPosition).add(RIDER_ROOT_OFFSET);
       mixer.stopAllAction();
       const ride = THREE.AnimationClip.findByName(gltf.animations, bike.ride);
       if (ride) {
         mixer.clipAction(ride).play();
         mixer.update(0); // pose figée : inutile de mettre à jour à chaque frame
       }
+      // Seule moto_1 monte à 80 km/h : c'est la seule à utiliser le cadran 80 km/h.
+      setSpeedometerLimit(name === 'bike_1' ? 80 : 60);
+      updateStopButton();
     };
 
-    // Pièces des motos en style cartoon (aplats + contour noir, voir toon.js) ; pilote inchangé.
+    // Pièces des motos en style cartoon (aplats + contour noir, voir toon.js) ; pilote en aplats sans contour.
     // Les maillages sont listés d'abord : addOutline ajoute des enfants pendant le parcours.
-    // Feux : versions cartoon de l'atlas qui émettent une lumière (intensité réglée par updateBikeLights)
-    bikeHeadlightMaterial = toToon(new THREE.MeshStandardMaterial({ map: atlas, emissive: 0xfff2d0 }));
-    bikeTaillightMaterial = toToon(new THREE.MeshStandardMaterial({ map: atlas, emissive: 0xff2a1a }));
+    // bikeTXT.jpg pour Baraj, all_moto_txt.jpg pour moto_1, moto_2, moto_3 et tricycle_1.
     updateBikeLights();
-    const bikeMeshes = new Set();
-    for (const key of Object.keys(BIKES)) {
-      moto.getObjectByName(key)?.traverse((child) => {
-        if (child.isMesh) bikeMeshes.add(child);
+    const bikeMeshConfig = new Map();
+    for (const [key, config] of Object.entries(BIKES)) {
+      bikeGroups.get(key)?.traverse((child) => {
+        if (child.isMesh) bikeMeshConfig.set(child, config);
       });
     }
     const meshes = [];
@@ -570,16 +683,16 @@ new GLTFLoader().load(
       if (child.isMesh) meshes.push(child);
     });
     for (const child of meshes) {
-      if (bikeMeshes.has(child)) {
-        // Motos : atlas bikeTXT (le GLB est exporté sans matériaux), en cartoon. Leurs pièces doivent avoir des UV
-        // sur leur palette de l'atlas (sinon elles prennent la couleur du coin de l'atlas)
-        if (/front_light/i.test(child.name)) child.material = bikeHeadlightMaterial;
-        else if (/back_light/i.test(child.name)) child.material = bikeTaillightMaterial;
-        else if (BIKE_1_WHEELS.test(child.name)) child.material = toonWheelMaterial;
-        else child.material = toonAtlasMaterial;
+      const config = bikeMeshConfig.get(child);
+      if (config) {
+        if (/front_light|front_fire/i.test(child.name)) child.material = config.headlightMaterial;
+        else if (/back_light|back_fire/i.test(child.name)) child.material = config.taillightMaterial;
+        else child.material = config.bodyMaterial;
         addOutline(child);
+      } else if (riderMeshes.has(child)) {
+        child.material = toonCharacterMaterial; // new_character : charactertxt.jpg
       } else {
-        child.material = atlasMaterial; // pilote : atlas bikeTXT
+        child.material = atlasMaterial;
       }
     }
 
@@ -587,14 +700,12 @@ new GLTFLoader().load(
     selectBike(bikeName);
     // Copies des motos pour l'aperçu de l'écran « Moto »
     for (const [key, config] of Object.entries(BIKES)) {
-      const object = moto.getObjectByName(key);
-      if (object) garage.addModel(key, object, config.rotationY);
+      const group = bikeGroups.get(key);
+      if (group) garage.addModel(key, group, config.rotationY);
     }
 
-    if (vehicles.length) {
-      obstacles = createObstacles(challengeWorld, vehicles, track);
-      carModels = vehicles;
-    }
+    // Les voitures du GLB servent uniquement au trafic du mode Livraison : aucun véhicule sur le circuit Défi.
+    carModels = vehicles;
     modelsReady = true;
     hideLoaderWhenReady();
   },
@@ -643,6 +754,8 @@ let gameOver = false;
 
 function endGame(reason = '') {
   gameOver = true;
+  const finished = reason === 'Circuit terminé !';
+  gameOverTitle.textContent = finished ? 'Course terminée' : 'Game Over';
   gameOverReason.textContent = reason;
   gameOverReason.hidden = !reason;
   finalDistance.textContent = `${Math.floor(distance)} m`;
@@ -659,6 +772,7 @@ function restart() {
   displayedDistance = -1;
   player.rotation.set(0, 0, 0);
   playerS = START_S;
+  lapStart = START_S;
   activeTrack.reset(playerS);
   // Départ à l'arrêt sur le trottoir de droite : « couloir » d'indice laneCount() (juste après le dernier)
   currentLeg = activeTrack.legAt(playerS);
@@ -676,9 +790,9 @@ function restart() {
   showStartHint(1, 'partir');
   placeWorld();
   cameraHeading = playerHeading;
-  obstacles?.reset();
   speed = 0;
-  braking = false;
+  speedLimit = SPEED; // le turbo revient à 12 m/s à chaque nouvelle course
+  releaseStop();
   setFuel(FUEL_MAX);
   if (gameMode === 'delivery') {
     activeTrack.pose(playerS, player.position.x, minimapPoint);
@@ -751,6 +865,7 @@ const menuFocus = new THREE.Vector3(); // point regardé (repère de la carte : 
 function showMenuScene() {
   buildDeliveryCity();
   challengeWorld.visible = false;
+  circuitWorld.visible = false;
   deliveryWorld.visible = true;
   player.visible = false;
   deliveryPoints.reset([]);
@@ -800,17 +915,17 @@ function startGame(mode) {
   scene.fog.near = FOG_NEAR;
   scene.fog.far = FOG_FAR;
   applySkyColor(cotonouHours()); // ciel et brouillard selon l'heure de Cotonou
-  activeTrack = delivery ? network : track;
-  challengeWorld.visible = !delivery;
+  activeTrack = delivery ? network : circuitTrack;
+  challengeWorld.visible = false;
+  circuitWorld.visible = !delivery;
   deliveryWorld.visible = delivery;
-  document.body.classList.toggle('delivery', delivery); // affiche la mini-carte
-  if (delivery) {
-    obstacles?.reset(); // pas encore de voitures en Livraison
-    bendUniforms.uBend.value = 0; // rues droites, comme sur le plan
-  }
+  document.body.classList.toggle('delivery', delivery); // affiche la mini-carte du quartier
+  document.body.classList.toggle('challenge', !delivery); // affiche la carte du circuit en pause
+  bendUniforms.uBend.value = 0; // rues droites en Livraison ; le circuit tourne déjà dans sa géométrie
   restart();
   inMenu = false;
-  document.body.classList.remove('in-menu', 'in-missions');
+  document.body.classList.remove('in-menu', 'in-missions', 'in-circuits');
+  updateStopButton(); // TURBO en Défi avec moto_1, STOP sinon
 }
 
 // Tous les produits livrés : mission réussie, la suivante est débloquée
@@ -839,7 +954,7 @@ function showMenu() {
   inMenu = true;
   showMenuScene();
   document.body.classList.add('in-menu');
-  document.body.classList.remove('in-missions');
+  document.body.classList.remove('in-missions', 'in-circuits');
   challengeButton.focus();
 }
 
@@ -899,6 +1014,60 @@ cityNext.addEventListener('click', () => showMissions(Math.min(CITY_COUNT, shown
 document.getElementById('missions-back').addEventListener('click', () => {
   document.body.classList.remove('in-missions');
   deliveryButton.focus();
+});
+
+// Écran Défis : choix du circuit. Le premier utilise le tracé ovale exporté dans public/circuit_1.svg.
+const CIRCUITS = [
+  {
+    id: 'circuit_1',
+    name: 'Circuit 1',
+    image: `${import.meta.env.BASE_URL}circuit_1.svg`,
+    desc: 'Deux longues lignes droites et deux grands virages.',
+  },
+];
+let selectedCircuit = CIRCUITS[0];
+const circuitList = document.getElementById('circuit-list');
+const circuitImage = document.getElementById('circuit-image');
+const circuitName = document.getElementById('circuit-name');
+const circuitDesc = document.getElementById('circuit-desc');
+
+function selectCircuit(circuit) {
+  selectedCircuit = circuit;
+  for (const card of circuitList.children) {
+    const active = card.dataset.circuit === circuit.id;
+    card.classList.toggle('selected', active);
+    card.setAttribute('aria-pressed', String(active));
+  }
+  circuitImage.src = circuit.image;
+  circuitImage.alt = `Aperçu du ${circuit.name}`;
+  circuitName.textContent = circuit.name;
+  circuitDesc.textContent = circuit.desc;
+}
+
+function showCircuits() {
+  if (!circuitList.children.length) {
+    for (const circuit of CIRCUITS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'circuit-card';
+      card.dataset.circuit = circuit.id;
+      card.innerHTML = `<img src="${circuit.image}" alt="" /><span class="circuit-card-name">${circuit.name}</span>`;
+      card.addEventListener('click', () => selectCircuit(circuit));
+      circuitList.append(card);
+    }
+  }
+  selectCircuit(selectedCircuit);
+  document.body.classList.add('in-circuits');
+  circuitList.querySelector('.circuit-card.selected')?.focus();
+}
+
+document.getElementById('circuits-back').addEventListener('click', () => {
+  document.body.classList.remove('in-circuits');
+  challengeButton.focus();
+});
+
+document.getElementById('circuit-go').addEventListener('click', () => {
+  startGame('challenge');
 });
 
 // Solde de Fric affiché en haut du menu et de la Boutique. Depuis octobre 2026 (demande de l'utilisateur), les Fric
@@ -970,7 +1139,7 @@ document.getElementById('garage-back').addEventListener('click', () => {
   bikeTile.focus();
 });
 
-challengeButton.addEventListener('click', () => startGame('challenge'));
+challengeButton.addEventListener('click', showCircuits);
 deliveryButton.addEventListener('click', () => showMissions());
 menuButton.addEventListener('click', showMenu);
 
@@ -1044,7 +1213,7 @@ window.addEventListener('keydown', (event) => {
     pressDirection(UTURN);
   } else if (event.key === ' ') {
     event.preventDefault(); // pas de clic sur un bouton qui aurait le focus
-    startBraking();
+    startStopAction();
   }
 });
 
@@ -1052,24 +1221,28 @@ window.addEventListener('keyup', (event) => {
   if (event.key === 'ArrowLeft') releaseDirection(-1);
   else if (event.key === 'ArrowRight') releaseDirection(1);
   else if (event.key === 'ArrowDown') releaseDirection(UTURN);
-  if (event.key === ' ') braking = false;
+  if (event.key === ' ') releaseStop();
   if (event.key === 'r' || event.key === 'R') lookingBack = false;
 });
 // Fenêtre qui perd le focus : on ne recevra pas le relâchement de la touche
 window.addEventListener('blur', () => {
-  braking = false;
+  releaseStop();
   turnHold.dir = null; // appui abandonné : ni virage ni changement de couloir
   lookingBack = false;
 });
 
-// Frein (Espace, ou bouton tactile STOP au milieu) : tant qu'il est maintenu, la moto ralentit jusqu'à
-// l'arrêt complet en BRAKE_DISTANCE m ; au relâchement, elle repart toute seule. Il marche partout, y compris
-// juste avant un carrefour.
-let braking = false; // frein maintenu
+// Espace / bouton tactile STOP maintenu. En Défi avec moto_1, il devient un accélérateur (turbo) :
+// le plafond de vitesse monte à 80 km/h (22,22 m/s) en 5 s puis revient à 12 m/s au relâchement. Ailleurs, c'est le
+// frein habituel (arrêt progressif en BRAKE_DISTANCE m, reprise automatique au relâchement).
+// `braking` et `boosting` sont calculés à chaque image dans animate().
+let stopHeld = false;
 
-function startBraking() {
+function startStopAction() {
   if (paused || gameOver || inMenu || !started) return;
-  braking = true;
+  stopHeld = true;
+}
+function releaseStop() {
+  stopHeld = false;
 }
 
 // Bas (clavier ↓ et bouton tactile ▼, affiché seulement quand c'est possible) : demi-tour au prochain
@@ -1185,11 +1358,19 @@ function steer(direction) {
 // Boutons tactiles (mobile) : pointerdown réagit dès le contact, sans attendre le relâchement.
 // Légère vibration à chaque appui (API Vibration : Android ; ignorée là où elle n'existe pas, ex. iPhone)
 const BUTTON_VIBRATION = 15; // millisecondes
+const brakeButton = document.getElementById('brake');
+// Le bouton STOP affiche TURBO quand il sert d'accélérateur (Défi + moto_1).
+function updateStopButton() {
+  const turbo = gameMode === 'challenge' && bikeName === 'bike_1';
+  brakeButton.textContent = turbo ? 'TURBO' : 'STOP';
+  brakeButton.setAttribute('aria-label', turbo ? 'Accélérer' : 'Frein');
+}
+
 const TOUCH_ACTIONS = {
   left: () => pressDirection(-1),
   right: () => pressDirection(1),
   down: () => pressDirection(UTURN),
-  brake: startBraking,
+  brake: startStopAction,
   'look-back': () => {
     if (!paused) lookingBack = true;
   },
@@ -1197,19 +1378,18 @@ const TOUCH_ACTIONS = {
 for (const [id, action] of Object.entries(TOUCH_ACTIONS)) {
   document.getElementById(id).addEventListener('pointerdown', (event) => {
     event.preventDefault(); // pas de zoom / sélection / clic fantôme
-    navigator.vibrate?.(BUTTON_VIBRATION);
+    // Certains navigateurs refusent la vibration sans vrai geste utilisateur (et logguent une erreur).
+    if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(BUTTON_VIBRATION);
     action();
   });
 }
-// STOP relâché (ou doigt qui glisse hors du bouton) : fin du freinage
+// STOP / TURBO relâché (ou doigt qui glisse hors du bouton) : fin du freinage ou du turbo
 for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
   // ◀ ▶ ▼ relâchés : appui bref = changement de couloir, dans la fenêtre de virage (voir releaseDirection)
   for (const [id, dir] of [['left', -1], ['right', 1], ['down', UTURN]]) {
     document.getElementById(id).addEventListener(type, () => releaseDirection(dir));
   }
-  document.getElementById('brake').addEventListener(type, () => {
-    braking = false;
-  });
+  brakeButton.addEventListener(type, releaseStop);
   // Bouton « regarder derrière » relâché : la caméra revient derrière la moto
   document.getElementById('look-back').addEventListener(type, () => {
     lookingBack = false;
@@ -1223,14 +1403,12 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Boîte de collision de la moto (un peu plus petite que le modèle, pour éviter les chocs injustes)
-const PLAYER_HALF_WIDTH = 0.3;
-const PLAYER_FRONT = -0.85; // l'avant regarde vers -Z
-const PLAYER_BACK = 1.0;
-
 // Progression
-const SPEED = 12; // unités par seconde
-let speed = 0; // vitesse actuelle : 0 à l'arrêt au départ, SPEED en roulant, en baisse en panne d'essence
+const SPEED = 12; // vitesse max normale (m/s)
+const BOOST_SPEED = 80 / 3.6; // vitesse max du turbo de moto_1 : 80 km/h (22,22 m/s), en Défi seulement
+const BOOST_RAMP = (BOOST_SPEED - SPEED) / 5; // ~2,04 m/s² : 80 km/h atteint en 5 s, retour en 5 s
+let speedLimit = SPEED; // plafond courant : 12 → 18 pendant le turbo, puis 12
+let speed = 0; // vitesse actuelle : 0 à l'arrêt au départ, speedLimit en roulant
 let started = false; // la moto roule (false : garée sur un trottoir, au départ ou pour une livraison)
 let parkedSide = 1; // trottoir où la moto est garée : +1 droite, -1 gauche
 
@@ -1469,10 +1647,12 @@ function animate(timestamp) {
   timer.update(timestamp);
   // Plafonné pour éviter un grand saut après un onglet resté en arrière-plan
   const delta = Math.min(timer.getDelta(), 0.1);
+  let speedEffect = 0; // intensité des traînées : 0 sauf turbo de moto_1 en Défi
 
   // Écran Moto ouvert : la ville n'est plus dessinée (canvas #game caché, fond bleu foncé) ; seul l'aperçu de la
   // moto (garage.js, son propre renderer) tourne. Le survol et la circulation reprennent à la fermeture.
   if (document.body.classList.contains('in-garage')) {
+    applySpeedEffect(delta, 0);
     requestAnimationFrame(animate);
     return;
   }
@@ -1481,6 +1661,15 @@ function animate(timestamp) {
     // Démo : la route ondule entre virage gauche et virage droit
     gameTime += delta;
     const delivery = gameMode === 'delivery';
+
+    // Défi + moto_1 : Espace / STOP devient un accélérateur. Le plafond monte de 12 à 22,22 m/s (80 km/h) en 5 s,
+    // puis revient à 12 progressivement au relâchement. Ailleurs, le même appui reste le frein.
+    const turbo = gameMode === 'challenge' && bikeName === 'bike_1';
+    const boosting = turbo && stopHeld;
+    const braking = stopHeld && !turbo;
+    speedLimit = boosting
+      ? Math.min(BOOST_SPEED, speedLimit + BOOST_RAMP * delta)
+      : Math.max(SPEED, speedLimit - BOOST_RAMP * delta);
 
     // Panne d'essence : la moto ralentit jusqu'à l'arrêt, puis Game Over
     if (deliveryState === 'braking') {
@@ -1536,23 +1725,33 @@ function animate(timestamp) {
     } else if (started && braking) {
       // Frein maintenu (Espace ou STOP) : arrêt progressif
       speed = Math.max(0, speed - BRAKE_DECELERATION * delta);
-    } else if (started && speed < SPEED) {
-      // Démarrage, reprise après un freinage (touche relâchée) ou après un bidon ramassé en roue libre
-      speed = Math.min(SPEED, speed + ACCELERATION * delta);
+    } else if (started && speed < speedLimit) {
+      // Démarrage, reprise après un freinage (touche relâchée) ou montée vers le plafond du turbo
+      speed = Math.min(speedLimit, speed + ACCELERATION * delta);
+    } else if (started && speed > speedLimit) {
+      // Turbo relâché : la vitesse redescend vers 12 m/s au rythme du plafond
+      speed = Math.max(speedLimit, speed - BOOST_RAMP * delta);
     }
     // Feu stop : allumé pendant les freinages
     setBrakeLight((started && braking) || deliveryState === 'braking' || (delivery && fuel <= 0 && speed > 0));
     updateSpeedometer(speed * 3.6); // m/s → km/h
+    // Les traînées suivent la vitesse réelle : faibles au début de l'accélération, pleines à 80 km/h,
+    // puis elles s'estompent avec la vitesse quand on relâche Espace / TURBO.
+    speedEffect = turbo
+      ? THREE.MathUtils.clamp((speed - SPEED) / (BOOST_SPEED - SPEED), 0, 1)
+      : 0;
     const step = speed * delta; // distance parcourue pendant cette image
     updateTurnHold(delta, step); // virage confirmé par un appui maintenu
 
-    if (!delivery) updateRoadWave(step);
+    if (!delivery && activeTrack === track) updateRoadWave(step);
+    else bendUniforms.uBend.value = 0;
 
     // Le joueur avance sur le parcours ; le monde est replacé autour de lui
     playerS += step;
     activeTrack.update(playerS);
     placeWorld();
     distance += step;
+    if (!delivery && playerS >= lapStart + circuitTrack.length) endGame('Circuit terminé !');
     if (delivery) setFuel(fuel - step * FUEL_PER_METER);
 
     // Délai de la mission : le chronomètre tourne dès le premier départ (arrêts compris)
@@ -1609,7 +1808,8 @@ function animate(timestamp) {
     // (rotation négative autour de X = le haut de la roue part vers l'avant, -Z)
     const spin = step / bike.wheelRadius / 2; // réduit de moitié
     for (const wheel of wheels) {
-      wheel.rotateX(bike.spinSign * spin);
+      if (bike.wheelAxis === 'y') wheel.rotateY(bike.spinSign * spin);
+      else wheel.rotateX(bike.spinSign * spin);
     }
 
     // Fumée : émise une fois la moto chargée, suit le couloir du joueur
@@ -1644,10 +1844,15 @@ function animate(timestamp) {
     const leanPhase = THREE.MathUtils.clamp((t - LEAN_START) / (1 - LEAN_START), 0, 1);
     let targetLean = -amount * MAX_LEAN * Math.sin(Math.PI * leanPhase);
 
-    // 3) Dans un virage du parcours, la moto se penche vers l'intérieur
-    const leg = activeTrack.legAt(playerS);
-    if (playerS > leg.sArcStart) {
-      const turnPhase = (playerS - leg.sArcStart) / (leg.sEnd - leg.sArcStart);
+    // 3) Dans un virage du parcours, la moto se penche vers l'intérieur.
+    // Le circuit est fermé : playerS continue de croître après un tour alors que legAt() raisonne modulo
+    // la longueur du circuit. Sans ce modulo ici, la phase du virage dépasserait 1 et son sinus changerait
+    // de signe : la moto se pencherait à gauche juste après le deuxième virage.
+    const trackLength = activeTrack.length;
+    const trackS = trackLength ? ((playerS % trackLength) + trackLength) % trackLength : playerS;
+    const leg = activeTrack.legAt(trackS);
+    if (trackS > leg.sArcStart) {
+      const turnPhase = (trackS - leg.sArcStart) / (leg.sEnd - leg.sArcStart);
       const turnSide = leg.turn === UTURN ? -leg.uturnSide : leg.turn; // sens du demi-tour
       targetLean += -turnSide * TURN_LEAN * Math.sin(Math.PI * turnPhase);
     }
@@ -1718,15 +1923,6 @@ function animate(timestamp) {
       }
     }
 
-    // Voitures : défilement, apparition, puis collision avec la moto
-    if (obstacles && !delivery && started) {
-      obstacles.update(delta, SPEED, playerS);
-      if (
-        obstacles.hits(player.position.x, PLAYER_HALF_WIDTH, PLAYER_FRONT, PLAYER_BACK)
-      ) {
-        endGame();
-      }
-    }
   }
 
   // Ligne de guidage (premières missions de Livraison)
@@ -1737,6 +1933,11 @@ function animate(timestamp) {
   if (gameMode === 'delivery' && !inMenu && paused) {
     const theta = activeTrack.pose(playerS, player.position.x, minimapPoint);
     minimap.update(minimapPoint.x, minimapPoint.z, theta, deliveryPoints.active(), stationPoints.active());
+  }
+  // Carte du circuit (Défi), affichée seulement dans le panneau Pause
+  if (gameMode === 'challenge' && !inMenu && paused) {
+    const theta = activeTrack.pose(playerS, player.position.x, minimapPoint);
+    circuitMinimap.update(minimapPoint.x, minimapPoint.z, theta);
   }
 
   if (controls) controls.update();
@@ -1750,6 +1951,7 @@ function animate(timestamp) {
     traffic?.update(delta, menuFocus.x, menuFocus.z, true);
   } else updateCamera(delta);
 
+  applySpeedEffect(delta, speedEffect);
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }

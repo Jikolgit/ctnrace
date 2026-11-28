@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="420" viewBox="40 200 1120 420">
+  <defs>
+    <pattern id="checkers" width="16" height="16" patternUnits="userSpaceOnuse">
+      <rect width="16" height="16" fill="#ffffff"/>
+      <rect width="8" height="8" fill="#111111"/>
+      <rect x="8" y="8" width="8" height="8" fill="#111111"/>
+    </pattern>
+    <path id="circuit" d="M 250 240
+      L 950 240
+      A 170 170 0 0 1 950 580
+      L 250 580
+      A 170 170 0 0 1 250 240 Z"/>
+  </defs>
+
+  <!-- Bordures blanches puis rouges -->
+  <use href="#circuit" fill="none" stroke="#ffffff" stroke-width="62" stroke-linejoin="round"/>
+  <use href="#circuit" fill="none" stroke="#e53935" stroke-width="62" stroke-dasharray="26 26" stroke-linejoin="round"/>
+
+  <!-- Asphalte -->
+  <use href="#circuit" fill="none" stroke="#2f3437" stroke-width="46" stroke-linejoin="round"/>
+  <use href="#circuit" fill="none" stroke="#454b4f" stroke-width="40" stroke-linejoin="round" opacity=".55"/>
+
+  <!-- Ligne médiane -->
+  <use href="#circuit" fill="none" stroke="#ffd45e" stroke-width="3" stroke-dasharray="26 24" stroke-linejoin="round" opacity=".9"/>
+
+  <!-- Ligne de départ / arrivée -->
+  <rect x="589" y="209" width="22" height="62" fill="url(#checkers)"/>
+</svg>

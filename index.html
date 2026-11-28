@@ -265,6 +265,29 @@
         </footer>
       </section>
     </div>
+    <div id="circuits">
+      <!-- Écran des Défis : choix du circuit, aperçu du circuit sélectionné, puis bouton GO -->
+      <aside class="menu-side" aria-hidden="true"></aside>
+      <section class="menu-main">
+        <header class="menu-top">
+          <h1 class="title">Défis</h1>
+        </header>
+        <div id="circuit-list" class="circuit-list"><!-- vignettes créées par main.js --></div>
+        <div class="circuit-preview">
+          <img id="circuit-image" src="/circuit_1.svg" alt="Aperçu du circuit sélectionné" />
+          <h2 id="circuit-name">Circuit 1</h2>
+          <p id="circuit-desc">Deux lignes droites et deux grands virages.</p>
+        </div>
+        <button id="circuit-go" class="go-button" type="button">GO</button>
+        <footer class="menu-footer">
+          <button id="circuits-back" class="back-button" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7" fill="none" stroke="currentColor"
+              stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            Retour
+          </button>
+        </footer>
+      </section>
+    </div>
     <div id="hud"><span id="distance">0 m</span><span id="money">0</span></div>
     <div id="notice" hidden></div>
     <div id="clock" aria-label="Heure à Cotonou">--:--</div>
@@ -325,6 +348,7 @@
         <h1>Pause</h1>
         <p id="pause-distance">Distance parcourue : 0 m</p>
         <canvas id="minimap" aria-label="Carte du quartier"></canvas>
+        <canvas id="circuit-minimap" aria-label="Carte du circuit"></canvas>
         <div class="actions">
           <button id="resume" type="button">Reprendre</button>
           <button id="pause-to-menu" type="button">Menu principal</button>
@@ -334,7 +358,7 @@
     </div>
     <div id="gameover" hidden>
       <div class="panel">
-        <h1>Game Over</h1>
+        <h1 id="gameover-title">Game Over</h1>
         <p id="gameover-reason" hidden></p>
         <p>Distance : <span id="final-distance">0 m</span></p>
         <div class="actions">

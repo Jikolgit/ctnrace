@@ -154,10 +154,21 @@ new GLTFLoader().load(
   (gltf) => {
     for (const category of MODEL_CATEGORIES) {
       for (const entry of category.models) {
-        const object = gltf.scene.getObjectByName(entry.node);
-        if (!object) continue;
-        object.removeFromParent();
-        object.position.set(0, 0, 0); // placés côte à côte dans Blender
+        // `nodes` permet de regrouper plusieurs racines du GLB en un seul modèle si besoin.
+        const parts = [];
+        for (const name of entry.nodes ?? [entry.node]) {
+          const part = gltf.scene.getObjectByName(name);
+          if (!part) continue;
+          part.removeFromParent();
+          part.position.set(0, 0, 0); // placés côte à côte dans Blender
+          parts.push(part);
+        }
+        if (!parts.length) continue;
+        const object = parts.length === 1 ? parts[0] : new THREE.Group();
+        if (parts.length > 1) {
+          object.name = entry.node;
+          for (const part of parts) object.add(part);
+        }
         object.rotation.set(0, entry.rotationY ?? 0, 0);
         let wheels = 0;
         let triangles = 0;

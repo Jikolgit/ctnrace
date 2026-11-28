@@ -273,7 +273,8 @@ body {
 #missions,
 #garage,
 #shop,
-#settings-screen {
+#settings-screen,
+#circuits {
   --tile-border: rgba(255, 255, 255, 0.35); /* bords fins des vignettes */
   --panel-border: rgba(255, 255, 255, 0.22); /* bord fin du panneau */
   position: fixed;
@@ -288,11 +289,11 @@ body {
   pointer-events: none; /* le côté gauche laisse passer : seuls les panneaux captent les clics */
 }
 
-:is(#menu, #missions, #garage, #shop, #settings-screen) .menu-side {
+:is(#menu, #missions, #garage, #shop, #settings-screen, #circuits) .menu-side {
   min-height: 0;
 }
 
-:is(#menu, #missions, #garage, #shop, #settings-screen) .menu-main {
+:is(#menu, #missions, #garage, #shop, #settings-screen, #circuits) .menu-main {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -307,7 +308,7 @@ body {
 }
 
 /* Barre du haut : logo au centre, boutons à droite */
-:is(#menu, #missions, #garage, #shop, #settings-screen) .menu-top {
+:is(#menu, #missions, #garage, #shop, #settings-screen, #circuits) .menu-top {
   position: relative;
   display: flex;
   align-items: center;
@@ -315,7 +316,7 @@ body {
   min-height: 48px;
 }
 
-:is(#menu, #missions, #garage, #shop, #settings-screen) .menu-actions {
+:is(#menu, #missions, #garage, #shop, #settings-screen, #circuits) .menu-actions {
   position: absolute;
   top: 0;
   right: 0;
@@ -429,13 +430,14 @@ body {
   #missions,
   #garage,
   #shop,
-  #settings-screen {
+  #settings-screen,
+  #circuits {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 34%) minmax(0, 1fr);
   }
 
   /* Téléphone : toute la largeur de l'écran, bordure en haut */
-  :is(#menu, #missions, #garage, #shop, #settings-screen) .menu-main {
+  :is(#menu, #missions, #garage, #shop, #settings-screen, #circuits) .menu-main {
     border-left: 0;
     border-top: 1px solid var(--panel-border);
     box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.35);
@@ -471,7 +473,8 @@ body.in-menu #touch-controls {
 #menu .title,
 #missions .title,
 #garage .title,
-#shop .title {
+#shop .title,
+#circuits .title {
   margin: 0;
   font: 400 clamp(30px, 5vw, 52px)/1 'Anton', Impact, sans-serif;
   letter-spacing: 0.02em;
@@ -509,8 +512,9 @@ body.in-menu #touch-controls {
   background: rgba(255, 255, 255, 0.28);
 }
 
-/* Carte du quartier (Livraison) : seulement dans le panneau Pause, au-dessus des boutons */
-#minimap {
+/* Cartes du panneau Pause (Livraison et Défi) : au-dessus des boutons */
+#minimap,
+#circuit-minimap {
   display: none;
   width: min(80vw, 420px, calc((100vh - 240px) / 0.83));
   height: auto;
@@ -520,8 +524,16 @@ body.in-menu #touch-controls {
   background: rgba(20, 26, 32, 0.85);
 }
 
-body.delivery #minimap {
+body.delivery #minimap,
+body.challenge #circuit-minimap {
   display: block;
+}
+
+/* Le circuit est beaucoup plus plat que la carte du quartier : son canvas ne doit pas être
+   rétréci par la formule de hauteur prévue pour #minimap (ratio 0,83). */
+#circuit-minimap {
+  width: min(80vw, 420px, calc((100vh - 220px) / 0.375));
+  border-radius: 6px;
 }
 
 /* Jauge d'essence du mode Livraison : verticale, sous le compteur de distance (coin supérieur gauche) */
@@ -1742,3 +1754,103 @@ body.in-settings #menu { display: none; }
 @media (max-width: 420px) {
   #settings-screen .setting-row { align-items: flex-start; flex-direction: column; }
 }
+
+/* Écran Défis : choix du circuit, aperçu et bouton GO sous le circuit sélectionné */
+#circuits { display: none; }
+body.in-circuits #circuits { display: grid; }
+body.in-circuits #menu { display: none; }
+#circuits .menu-main { overflow: hidden; }
+
+#circuits .circuit-list {
+  flex-shrink: 0;
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 3px 3px 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(200, 212, 206, 0.6) transparent;
+}
+#circuits .circuit-list::-webkit-scrollbar { height: 4px; }
+#circuits .circuit-list::-webkit-scrollbar-track { background: transparent; }
+#circuits .circuit-list::-webkit-scrollbar-thumb { background: rgba(200, 212, 206, 0.6); border-radius: 2px; }
+
+.circuit-card {
+  flex: 0 0 170px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--tile-border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  color: #fff;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s, background 0.12s;
+  -webkit-tap-highlight-color: transparent;
+}
+.circuit-card img { width: 100%; height: 84px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.4)); }
+.circuit-card .circuit-card-name {
+  margin-top: 4px;
+  font: 400 17px/1 'Anton', Impact, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.circuit-card:hover,
+.circuit-card:focus-visible { transform: translateY(-3px); border-color: #fff; outline: none; }
+.circuit-card:active { transform: translateY(1px); }
+.circuit-card.selected {
+  border-color: #ff8a3d;
+  background: rgba(255, 138, 61, 0.22);
+  box-shadow: 0 0 0 2px rgba(255, 138, 61, 0.35);
+}
+
+#circuits .circuit-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--tile-border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+}
+#circuits .circuit-preview img {
+  max-width: 100%;
+  max-height: 65%;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.45));
+}
+#circuits .circuit-preview h2 {
+  margin: 0;
+  font: 400 clamp(26px, 4vw, 38px)/1 'Anton', Impact, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#circuits .circuit-preview p { margin: 0; font-size: 14px; text-align: center; opacity: 0.85; }
+
+#circuits .go-button {
+  flex-shrink: 0;
+  width: 100%;
+  height: 64px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(#ffb070, #ff8a3d);
+  color: #fff;
+  font: 400 32px/1 'Anton', Impact, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #a8451d, 0 10px 20px rgba(0, 0, 0, 0.3);
+  transition: transform 0.12s, filter 0.12s;
+  -webkit-tap-highlight-color: transparent;
+}
+#circuits .go-button:hover,
+#circuits .go-button:focus-visible { filter: brightness(1.08); outline: none; }
+#circuits .go-button:active { transform: translateY(3px); box-shadow: 0 2px 0 #a8451d; }

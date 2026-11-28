@@ -1,5 +1,5 @@
 // Liste des modèles 3D visibles dans la page /modeles (models.glb).
-// node = nom exact du nœud racine dans models.glb.
+// node = nom exact du nœud racine dans models.glb (nodes = plusieurs racines à regrouper).
 // texture = fichier de texture dans public/ (par défaut : atlas bikeTXT.jpg).
 // rotationY = rotation pour orienter l'avant vers -Z, si nécessaire.
 // plainParts = pièces sans UV à afficher en noir uni.
@@ -10,19 +10,26 @@ export const MODEL_CATEGORIES = [
     models: [
       {
         label: 'Rave 110',
-        node: 'bike_1',
-        rotationY: Math.PI,
-        plainParts: /^(MotoCub_Roue_Avant|bike_1_Roue_Arriere)$/,
+        node: 'moto_1',
+        texture: 'all_moto_txt.jpg',
+        rotationY: 0,
       },
       { label: 'Baraj', node: 'bike_2' },
-      { label: 'Moto 1', node: 'moto_1', texture: 'moto_1_txt.jpg' },
+      { label: 'Moto 2', node: 'moto_2', texture: 'all_moto_txt.jpg', rotationY: 0 },
+      { label: 'Moto 3', node: 'moto_3', texture: 'all_moto_txt.jpg', rotationY: 0 },
+      { label: 'Moto 1', node: 'moto_1', texture: 'all_moto_txt.jpg', rotationY: 0 },
     ],
   },
   {
     id: 'tricycles',
     label: 'Tricycles',
     models: [
-      { label: 'Tricycle 1', node: 'tricycle_1' },
+      {
+        label: 'Tricycle 1',
+        node: 'tricycle_1',
+        texture: 'all_moto_txt.jpg',
+        rotationY: 0,
+      },
     ],
   },
   {
