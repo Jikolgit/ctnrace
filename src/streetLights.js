@@ -17,7 +17,7 @@ const BULB_COLOR = 0xe8e4d8; // verre de la lampe, éteinte
 const BULB_GLOW_COLOR = 0xffd98a; // lumière jaune chaud (lampe à sodium)
 const BULB_GLOW = 2.2; // intensité de la lampe allumée
 const POOL_REACH = 2.6; // m : distance du mât au centre de la tache (sous la lampe)
-const POOL_RADIUS = 5; // m
+const POOL_RADIUS = 3.75; // m (5 m réduit de 25 %)
 const POOL_COLOR = 0xffc878;
 const POOL_STRENGTH = 0.6; // éclat de la tache au centre (0 à 1)
 

@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/admin", "destination": "/admin/index.html" },
-    { "source": "/modeles", "destination": "/modeles/index.html" }
+    { "source": "/modeles", "destination": "/modeles/index.html" },
+    { "source": "/circuits", "destination": "/circuits/index.html" }
   ]
 }

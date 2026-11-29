@@ -1,9 +1,4 @@
 import * as THREE from 'three';
-import {
-  ROAD_HALF_WIDTH,
-  LANE_COUNT,
-  LANE_WIDTH,
-} from './road.js';
 import { applyWorldBend } from './worldBend.js';
 import { createStreetLights } from './streetLights.js';
 import { createAsphaltTexture, ASPHALT_TILE } from './deliveryCity.js';
@@ -24,6 +19,9 @@ const ARC = Math.PI * RADIUS; // longueur d'un demi-cercle (m)
 export const CIRCUIT_LENGTH = 2 * STRAIGHT + 2 * ARC;
 export const CIRCUIT_START = STRAIGHT / 2; // position de départ de la moto, au milieu de la ligne droite du haut
 export const CIRCUIT_FINISH = CIRCUIT_START + 5; // damier de départ/arrivée, 5 m devant la moto
+export const CIRCUIT_HALF_WIDTH = 6; // chaussée du circuit : 12 m de large (indépendante de la Livraison)
+const CIRCUIT_LANES = 3;
+const CIRCUIT_LANE_WIDTH = (2 * CIRCUIT_HALF_WIDTH) / CIRCUIT_LANES; // 3 couloirs de 4 m
 
 const rightOf = (theta) => ({ x: Math.cos(theta), z: -Math.sin(theta) });
 const wrap = (s) => ((s % CIRCUIT_LENGTH) + CIRCUIT_LENGTH) % CIRCUIT_LENGTH;
@@ -39,8 +37,8 @@ function makeSegment(kind, sStart, poseEnd, sEnd, sArcStart, theta, compute) {
     theta,
     turn: 1, // virage à droite : évite aussi qu'obstacles.js attende un choix de carrefour
     options: [1],
-    lanes: LANE_COUNT,
-    laneWidth: LANE_WIDTH,
+    lanes: CIRCUIT_LANES,
+    laneWidth: CIRCUIT_LANE_WIDTH,
     median: 0,
     compute,
   };
@@ -137,7 +135,7 @@ export function createCircuitRoad(world, track) {
   const group = new THREE.Group();
   world.add(group);
 
-  const half = ROAD_HALF_WIDTH;
+  const half = CIRCUIT_HALF_WIDTH;
   const roadWidth = 2 * half;
   const curbWidth = 1.2;
   const sampleCount = Math.ceil(CIRCUIT_LENGTH / 4);
@@ -170,7 +168,7 @@ export function createCircuitRoad(world, track) {
   roadGeometry.computeVertexNormals();
   const roadMaterial = applyWorldBend(
     new THREE.MeshStandardMaterial({
-      map: createAsphaltTexture(2, 0, ROAD_HALF_WIDTH),
+      map: createAsphaltTexture(2, 0, CIRCUIT_HALF_WIDTH),
       roughness: 0.95,
       metalness: 0,
     })
@@ -313,7 +311,7 @@ export function createCircuitRoad(world, track) {
 // vers la chaussée. Le pas est réparti uniformément sur la boucle fermée pour éviter un trou au raccord.
 export function createCircuitLamps(world, template, track) {
   const LAMP_STEP = 50; // m entre deux lampadaires d'un même côté
-  const LAMP_LATERAL = ROAD_HALF_WIDTH + 1.8; // au-delà des bordures (4,5 + 1,2 m)
+  const LAMP_LATERAL = CIRCUIT_HALF_WIDTH + 1.8; // au-delà des bordures (6 + 1,2 m)
   const count = Math.round(CIRCUIT_LENGTH / LAMP_STEP);
   const spots = [];
   const left = new THREE.Vector3();

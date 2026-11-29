@@ -1,5 +1,6 @@
 import { SETTINGS, MAX_DELIVERIES } from '../src/gameSettings.js';
 import { CITY_COUNT, MISSIONS_PER_CITY, cityName, missionCity, missionInCity } from '../src/missionData.js';
+import { CIRCUITS } from '../src/circuitCatalog.js';
 
 // Interface admin (/admin) : connexion, puis un champ par réglage (src/gameSettings.js), Sauvegarder et Retour au
 // jeu. Toutes les vérifications se font sur le serveur (api/admin.js) : les identifiants sont gardés en mémoire le
@@ -157,6 +158,13 @@ loginForm.addEventListener('submit', async (event) => {
   show('Connexion…');
   try {
     const { settings } = await request({});
+    // L'éditeur de circuits (/circuits) ouvert depuis cette page pourra sauvegarder la map avec les mêmes
+    // identifiants, gardés le temps de la session du navigateur (jamais dans le code ni sur le serveur).
+    try {
+      sessionStorage.setItem('ctnrace-admin', JSON.stringify(credentials));
+    } catch {
+      // sessionStorage indisponible : la sauvegarde restera locale à cet appareil
+    }
     buildFields(settings);
     loginForm.hidden = true;
     settingsForm.hidden = false;
@@ -196,6 +204,24 @@ modelsButton.addEventListener('click', () => {
 const modelsRow = document.createElement('p');
 modelsRow.append(modelsButton);
 settingsForm.append(modelsRow);
+
+// Circuits du mode Défi (liste dans src/circuitCatalog.js) : un bouton par circuit, ouvert dans le visualiseur 3D
+// (/circuits/?circuit=…), comme « Voir les modèles 3D » pour les motos.
+const circuitLinks = document.createElement('div');
+circuitLinks.id = 'circuit-links';
+const circuitTitle = document.createElement('h2');
+circuitTitle.textContent = 'Circuits du mode Défi';
+circuitLinks.append(circuitTitle);
+for (const circuit of CIRCUITS) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = circuit.name;
+  button.addEventListener('click', () => {
+    location.href = `/circuits/?circuit=${encodeURIComponent(circuit.id)}`;
+  });
+  circuitLinks.append(button);
+}
+settingsForm.append(circuitLinks);
 
 // La page d'administration peut être installée comme une application indépendante.
 // Le Service Worker ne met jamais en cache les requêtes API ni les opérations POST.

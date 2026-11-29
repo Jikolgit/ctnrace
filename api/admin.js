@@ -6,27 +6,11 @@
 // par l'utilisateur (le mot de passe n'est gardé ici que sous forme d'empreinte SHA-256). Vérifiés sur le serveur
 // seulement : rien n'est visible dans le code du jeu. Une erreur d'identifiants attend FAIL_DELAY avant de répondre,
 // pour ralentir les essais en série.
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { firebase, errorMessage, send } from './_lib/server.js';
+import { validCredentials } from './_lib/auth.js';
 import { cleanSettings } from '../src/gameSettings.js';
 
-const DEFAULT_USER = 'admin_1';
-const DEFAULT_PASSWORD_SHA256 = '3d1e557b540ac045b3b327994a351f08a443f9216f9b2b8d3a0f42b58671ac83'; // empreinte du mot de passe choisi par l'utilisateur
 const FAIL_DELAY = 1000; // ms
-
-const sha256 = (text) => createHash('sha256').update(String(text)).digest();
-const sameHash = (a, b) => a.length === b.length && timingSafeEqual(a, b);
-
-function validCredentials(user, password) {
-  const expectedUser = process.env.ADMIN_USER || DEFAULT_USER;
-  const expectedPassword = process.env.ADMIN_PASSWORD
-    ? sha256(process.env.ADMIN_PASSWORD)
-    : Buffer.from(DEFAULT_PASSWORD_SHA256, 'hex');
-  // Toujours les deux comparaisons (même durée que le nom soit bon ou non)
-  const userOk = sameHash(sha256(user), sha256(expectedUser));
-  const passwordOk = sameHash(sha256(password), expectedPassword);
-  return userOk && passwordOk;
-}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Méthode non permise' });

@@ -464,6 +464,14 @@ body.in-menu #touch-controls {
   display: none;
 }
 
+/* Pendant le travelling d'introduction (vue latérale) : la moto est immobile et les commandes sont
+   masquées ; seul le bouton Pause reste disponible. */
+body.intro-camera #touch-controls,
+body.intro-camera #start-hint,
+body.intro-camera #turn-arrows {
+  display: none;
+}
+
 /* Pendant la pause : le panneau Pause remplace le bouton Pause */
 #pause[hidden] {
   display: none;

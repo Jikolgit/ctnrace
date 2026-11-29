@@ -1,8 +1,14 @@
 import { resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { defineConfig } from 'vite';
+import { cleanSettings } from './src/gameSettings.js';
+import { cleanCircuitDecor } from './src/circuitDecorData.js';
+import { validCredentials } from './api/_lib/auth.js';
 
-// Trois pages : le jeu (index.html), l'interface admin (admin/index.html, servie à /admin, voir vercel.json) et le
-// visualiseur de modèles 3D (modeles/index.html, servi à /modeles)
+// Quatre pages : le jeu (index.html), l'interface admin (admin/index.html, servie à /admin, voir vercel.json), le
+// visualiseur de modèles 3D (modeles/index.html, servi à /modeles) et celui des circuits du mode Défi
+// (circuits/index.html, servi à /circuits)
 //
 // Vercel applique les rewrites de vercel.json, mais le serveur Vite local ne les connaît pas : sans cela,
 // http://127.0.0.1:5175/admin retombait sur le jeu (index.html). Ce middleware applique les mêmes URLs
@@ -10,6 +16,7 @@ import { defineConfig } from 'vite';
 const REWRITES = {
   '/admin': '/admin/index.html',
   '/modeles': '/modeles/index.html',
+  '/circuits': '/circuits/index.html',
 };
 
 function prettyUrls() {
@@ -30,14 +37,104 @@ function prettyUrls() {
   };
 }
 
+// En production, /api/config, /api/admin et /api/circuit sont des fonctions Vercel (Firebase). En développement et
+// en preview, elles n'existent pas : ce middleware local offre les mêmes réponses, avec les mêmes identifiants et la
+// même validation, mais stocke tout dans des fichiers temporaires de la machine (rien n'est ajouté au dépôt).
+const DEV_CONFIG = resolve(tmpdir(), 'ctnrace-dev-config.json');
+const DEV_CIRCUIT = resolve(tmpdir(), 'ctnrace-dev-circuit.json');
+
+function readDevSettings() {
+  try {
+    return cleanSettings(JSON.parse(readFileSync(DEV_CONFIG, 'utf8')));
+  } catch {
+    return cleanSettings(null);
+  }
+}
+
+function readDevCircuit() {
+  try {
+    return cleanCircuitDecor(JSON.parse(readFileSync(DEV_CIRCUIT, 'utf8')).items);
+  } catch {
+    return [];
+  }
+}
+
+function devApi() {
+  const handle = (req, res, next) => {
+    const pathname = req.url.split('?')[0].replace(/\/$/, '');
+    if (!['/api/admin', '/api/config', '/api/circuit'].includes(pathname)) return next();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (pathname === '/api/config') {
+      res.statusCode = 200;
+      res.end(JSON.stringify(readDevSettings()));
+      return;
+    }
+    if (pathname === '/api/circuit' && req.method === 'GET') {
+      res.statusCode = 200;
+      res.end(JSON.stringify({ items: readDevCircuit() }));
+      return;
+    }
+    if (req.method !== 'POST') {
+      res.statusCode = 405;
+      res.end(JSON.stringify({ error: 'Méthode non permise' }));
+      return;
+    }
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => {
+      let body;
+      try {
+        body = JSON.parse(raw || '{}');
+      } catch {
+        body = {};
+      }
+      if (!validCredentials(body.user ?? '', body.password ?? '')) {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ error: 'Identifiants incorrects' }));
+        return;
+      }
+      if (pathname === '/api/circuit') {
+        const items = cleanCircuitDecor(body.items);
+        writeFileSync(DEV_CIRCUIT, JSON.stringify({ items }, null, 2));
+        res.statusCode = 200;
+        res.end(JSON.stringify({ saved: true, items }));
+        return;
+      }
+      if (body.settings) {
+        const settings = cleanSettings(body.settings);
+        writeFileSync(DEV_CONFIG, JSON.stringify(settings, null, 2));
+        res.statusCode = 200;
+        res.end(JSON.stringify({ saved: true, settings }));
+        return;
+      }
+      res.statusCode = 200;
+      res.end(JSON.stringify({ settings: readDevSettings() }));
+    });
+  };
+  return {
+    name: 'dev-api',
+    configureServer(server) {
+      server.middlewares.use(handle);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(handle);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [prettyUrls()],
+  plugins: [devApi(), prettyUrls()],
   build: {
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         admin: resolve(import.meta.dirname, 'admin/index.html'),
         modeles: resolve(import.meta.dirname, 'modeles/index.html'),
+        circuits: resolve(import.meta.dirname, 'circuits/index.html'),
       },
     },
   },

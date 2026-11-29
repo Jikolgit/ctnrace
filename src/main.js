@@ -8,7 +8,15 @@ import { LANE_COUNT, LANE_WIDTH, ROAD_HALF_WIDTH, SIDEWALK_WIDTH, SIDEWALK_HEIGH
 import { createSmoke } from './smoke.js';
 import { createCity } from './city.js';
 import { createTrack } from './track.js';
-import { createCircuitTrack, createCircuitRoad, createCircuitLamps } from './circuitTrack.js';
+import { createCircuitTrack, createCircuitRoad, createCircuitLamps, CIRCUIT_STRAIGHT } from './circuitTrack.js';
+import { CIRCUITS } from './circuitCatalog.js';
+import {
+  DECOR_ITEMS,
+  decorMaterials,
+  prepareDecorTemplate,
+  makeDecorObject,
+  loadCircuitDecor,
+} from './circuitDecor.js';
 import { toToon, addOutline } from './toon.js';
 import { buildGraph, createNetworkTrack, UTURN } from './network.js';
 import { createDeliveryCity } from './deliveryCity.js';
@@ -431,6 +439,24 @@ let heliX = 0; // décalage latéral de la caméra d'hélicoptère (amorti)
 const heliCamera = { x: HELI_X, y: HELI_HEIGHT, z: HELI_BACK, lookY: HELI_LOOK_Y, lookZ: -HELI_LOOK_AHEAD };
 createCameraTuner(heliCamera);
 
+// Au clic sur GO (Défi) : coupe immédiate sur une vue latérale (caméra de profil, parallèle à la route),
+// qui défile lentement en direction du point 2 (droite) depuis le point 1 (gauche) pendant 4 s,
+// puis retour en douceur derrière la moto. La caméra reste à ~32 m de la chaussée (28 m sur le côté,
+// 16 m de haut) et regarde perpendiculairement la route défiler dans l'image.
+const INTRO_CAMERA_DURATION = 4; // s
+const INTRO_CAMERA_SIDE_X = 28; // m sur le côté (côté intérieur du circuit)
+const INTRO_CAMERA_HEIGHT = 16; // m au-dessus de la route
+const INTRO_CAMERA_FADE_OUT = 0.8; // s
+// Défilement lent : la caméra part d'un point en arrière de la moto (côté point 1) et avance à vitesse
+// réduite, sans parcourir toute la ligne droite. Le retour derrière la moto a toujours lieu à 4 s.
+const INTRO_CAMERA_START_Z = CIRCUIT_STRAIGHT / 4; // ~67 m derrière la moto
+const INTRO_CAMERA_PAN_SPEED = 18; // m/s (~58 m parcourus avant le retour)
+let introCameraTime = 0; // compte à rebours ; 0 = vue normale
+const introCameraPosition = new THREE.Vector3();
+const introCameraTarget = new THREE.Vector3();
+const introCameraFrom = new THREE.Vector3();
+const introLookFrom = new THREE.Vector3();
+
 function updateCamera(delta) {
   if (HELICOPTER_VIEW) {
     heliX = THREE.MathUtils.damp(heliX, player.position.x * HELI_FOLLOW, 6, delta);
@@ -438,6 +464,25 @@ function updateCamera(delta) {
     cameraLookAt.set(heliX + heliCamera.x, heliCamera.lookY, heliCamera.lookZ);
   } else {
     placeChaseCamera(delta);
+  }
+
+  // Vue latérale dès le clic sur GO : la caméra file parallèlement à la route du point 1 au point 2.
+  if (introCameraTime > 0) {
+    if (!paused) introCameraTime = Math.max(0, introCameraTime - delta);
+    if (introCameraTime === 0) document.body.classList.remove('intro-camera'); // caméra derrière : commandes rendues
+    // Vitesse constante et lente ; on s'arrête au début du fondu de retour, à 4 s.
+    const elapsed = Math.min(
+      INTRO_CAMERA_DURATION - INTRO_CAMERA_FADE_OUT,
+      INTRO_CAMERA_DURATION - introCameraTime
+    );
+    const travelZ = INTRO_CAMERA_START_Z - INTRO_CAMERA_PAN_SPEED * elapsed;
+    introCameraPosition.set(INTRO_CAMERA_SIDE_X, INTRO_CAMERA_HEIGHT, travelZ);
+    introCameraTarget.set(0, 0, travelZ); // regard perpendiculaire : on voit la route de profil défiler
+    const blend = THREE.MathUtils.smoothstep(introCameraTime, 0, INTRO_CAMERA_FADE_OUT);
+    introCameraFrom.copy(camera.position);
+    introLookFrom.copy(cameraLookAt);
+    camera.position.lerpVectors(introCameraFrom, introCameraPosition, blend);
+    cameraLookAt.lerpVectors(introLookFrom, introCameraTarget, blend);
   }
 
   // Bascule vers la vue arrière (moto garée seulement)
@@ -534,6 +579,27 @@ world.add(circuitWorld);
 const circuitTrack = createCircuitTrack();
 const circuitRoad = createCircuitRoad(circuitWorld, circuitTrack);
 const circuitMinimap = createCircuitMinimap(document.getElementById('circuit-minimap'), circuitTrack);
+
+// Décor posé dans l'éditeur /circuits, sauvegardé via /api/circuit : château d'eau et station essence.
+// Placé dans circuitWorld (comme la piste), donc il suit le déplacement fictif du monde pendant la course.
+const circuitDecorGroup = new THREE.Group();
+circuitWorld.add(circuitDecorGroup);
+const decorTemplates = new Map();
+let savedCircuitDecor = null; // null = pas encore reçu ; le jeu ne doit pas attendre le serveur pour démarrer
+function placeCircuitDecorIfReady() {
+  if (!decorTemplates.size || !savedCircuitDecor) return;
+  for (const child of [...circuitDecorGroup.children]) circuitDecorGroup.remove(child);
+  for (const item of savedCircuitDecor) {
+    if (item.circuit !== 'circuit_1') continue; // seul Circuit 1 a son tracé 3D pour l'instant
+    const template = decorTemplates.get(item.id);
+    if (template) circuitDecorGroup.add(makeDecorObject(template, item.x, item.z));
+  }
+}
+// Chargement en arrière-plan : sur Vercel, un démarrage à froid de la fonction peut prendre plus d'une seconde.
+loadCircuitDecor().then((items) => {
+  savedCircuitDecor = items;
+  placeCircuitDecorIfReady();
+});
 
 const START_S = circuitTrack.start; // position initiale de la moto sur la grille
 const FINISH_S = circuitTrack.finish; // damier, 5 m devant la moto
@@ -862,8 +928,7 @@ new GLTFLoader().load(
     const vehicles = extractVehicles(moto, atlasMaterial);
 
     // Station essence : retirée de la scène du joueur, elle sert de gabarit aux stations de la ville
-    // (texture : atlas bikeTXT). Le château d'eau et le cylindre du GLB ne sont pas encore utilisés : retirés
-    // eux aussi, sinon ils suivraient la moto.
+    // (texture : atlas bikeTXT) et au décor du circuit Défi.
     const station = moto.getObjectByName('StationEssence');
     if (station) {
       station.removeFromParent();
@@ -874,6 +939,16 @@ new GLTFLoader().load(
       stationTemplate = station;
       placeStationsIfReady();
     }
+
+    // Décor du circuit Défi, édité dans /circuits : gabarits issus du GLB, retirés du joueur.
+    const decorMaterialsForGame = decorMaterials(atlas);
+    decorMaterialsForGame.atlas = atlasMaterial; // même matériau que la ville (avec world bend)
+    for (const entry of DECOR_ITEMS) {
+      const source = entry.node === 'StationEssence' ? station?.clone(true) : moto.getObjectByName(entry.node);
+      if (!source) continue;
+      decorTemplates.set(entry.id, prepareDecorTemplate(source, entry.style, decorMaterialsForGame));
+    }
+    placeCircuitDecorIfReady();
     // Lampadaire : retiré de la scène du joueur, gardé comme gabarit des lampadaires de la ville (streetLights.js)
     lampTemplate = moto.getObjectByName('lampadaire') ?? null;
     if (lampTemplate) {
@@ -1034,6 +1109,7 @@ function endGame(reason = '') {
 }
 
 function restart() {
+  document.body.classList.remove('intro-camera');
   stopEngineAudio(true);
   setBrakeLight(false);
   distance = 0;
@@ -1199,6 +1275,7 @@ function placeMenuCamera(delta) {
 
 function startGame(mode) {
   stopMenuMusic();
+  document.body.classList.remove('intro-camera');
   gameMode = mode;
   setSpeedometerLimit(speedometerLimitFor(mode, bikeName));
   const delivery = mode === 'delivery';
@@ -1221,7 +1298,11 @@ function startGame(mode) {
   bendUniforms.uBend.value = 0; // rues droites en Livraison ; le circuit tourne déjà dans sa géométrie
   restart();
   inMenu = false;
-  if (mode === 'challenge') updateChronometer(); // le bandeau du haut affiche le chrono, plus l'heure
+  if (mode === 'challenge') {
+    updateChronometer(); // le bandeau du haut affiche le chrono, plus l'heure
+    introCameraTime = INTRO_CAMERA_DURATION; // vue latérale de la piste pendant 4 s après GO
+    document.body.classList.add('intro-camera'); // commandes masquées et moto bloquée jusqu'au retour caméra
+  }
   document.body.classList.remove('in-menu', 'in-missions', 'in-circuits');
   updateStopButton(); // TURBO en Défi (toutes motos), STOP sinon
 }
@@ -1368,15 +1449,7 @@ document.getElementById('missions-back').addEventListener('click', () => {
   deliveryButton.focus();
 });
 
-// Écran Défis : choix du circuit. Le premier utilise le tracé ovale exporté dans public/circuit_1.svg.
-const CIRCUITS = [
-  {
-    id: 'circuit_1',
-    name: 'Circuit 1',
-    image: `${import.meta.env.BASE_URL}circuit_1.svg`,
-    desc: 'Deux longues lignes droites et deux grands virages.',
-  },
-];
+// Écran Défis : choix du circuit (liste partagée dans src/circuitCatalog.js avec l'admin et le visualiseur).
 let selectedCircuit = CIRCUITS[0];
 const circuitList = document.getElementById('circuit-list');
 const circuitImage = document.getElementById('circuit-image');
@@ -1547,6 +1620,7 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (paused) return;
+  if (introCameraTime > 0) return; // pendant le travelling, la moto reste immobile (Pause reste accessible)
 
   // M : change de moto (le pilote prend la pose propre à chaque moto)
   if ((event.key === 'm' || event.key === 'M') && selectBike) {
@@ -1590,7 +1664,7 @@ window.addEventListener('blur', () => {
 let stopHeld = false;
 
 function startStopAction() {
-  if (paused || gameOver || inMenu || !started) return;
+  if (paused || gameOver || inMenu || introCameraTime > 0 || !started) return;
   stopHeld = true;
 }
 function releaseStop() {
@@ -1620,7 +1694,7 @@ function canParkedUturn() {
 // Demi-tour depuis le trottoir : la moto fait demi-tour vers l'intérieur de la rue et repart dans le couloir
 // du même côté (couloir de droite du nouveau sens si elle était garée à droite)
 function parkedUturn() {
-  if (paused || gameOver || inMenu || !canParkedUturn()) return;
+  if (paused || gameOver || inMenu || introCameraTime > 0 || !canParkedUturn()) return;
   if (!activeTrack.uturnHere(playerS, parkedSide)) return;
   started = true;
   startEngineAudio();
@@ -1644,7 +1718,7 @@ function canTurn(leg, dir) {
 
 // Appui sur gauche / droite / bas (clavier et boutons tactiles)
 function pressDirection(dir) {
-  if (paused || gameOver || inMenu) return;
+  if (paused || gameOver || inMenu || introCameraTime > 0) return;
   // Sur le trottoir : départ (gauche / droite) ou demi-tour (bas), tout de suite
   if (!started) {
     if (dir === UTURN) parkedUturn();
@@ -1728,7 +1802,7 @@ const TOUCH_ACTIONS = {
   down: () => pressDirection(UTURN),
   brake: startStopAction,
   'look-back': () => {
-    if (!paused) lookingBack = true;
+    if (!paused && introCameraTime === 0) lookingBack = true;
   },
 };
 for (const [id, action] of Object.entries(TOUCH_ACTIONS)) {
@@ -2495,6 +2569,17 @@ function showGameName(name) {
   document.title = name;
 }
 showGameName(settings.gameName);
+
+if (import.meta.env.DEV) {
+  // Aide au réglage du décor des circuits : permet de vérifier que la map sauvegardée est bien rejouée.
+  window.__gameDebug = () => ({
+    mode: gameMode,
+    decor: circuitDecorGroup.children.map((object) => ({
+      position: object.position.toArray(),
+      visible: circuitWorld.visible,
+    })),
+  });
+}
 
 showMenuScene(); // le jeu s'ouvre sur le menu : survol de la ville
 animate();
