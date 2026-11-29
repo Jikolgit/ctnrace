@@ -8,7 +8,7 @@ import { LANE_COUNT, LANE_WIDTH, ROAD_HALF_WIDTH, SIDEWALK_WIDTH, SIDEWALK_HEIGH
 import { createSmoke } from './smoke.js';
 import { createCity } from './city.js';
 import { createTrack } from './track.js';
-import { createCircuitTrack, createCircuitRoad } from './circuitTrack.js';
+import { createCircuitTrack, createCircuitRoad, createCircuitLamps } from './circuitTrack.js';
 import { toToon, addOutline } from './toon.js';
 import { buildGraph, createNetworkTrack, UTURN } from './network.js';
 import { createDeliveryCity } from './deliveryCity.js';
@@ -118,31 +118,38 @@ menuMusic.loop = true;
 menuMusic.preload = 'auto';
 menuMusic.volume = BASE_MUSIC_VOLUME * masterVolume;
 
-// Sons du moteur : une seule piste joue à la fois. engine_stand en conditions normales,
-// engine_accel pendant l'appui sur l'accélérateur en Défi (toutes motos).
-const engineIdleAudio = new Audio(`${import.meta.env.BASE_URL}engine_stand.wav`);
-engineIdleAudio.loop = true;
-engineIdleAudio.preload = 'auto';
-
-// engine_accel est décodé dans un AudioBuffer : le son démarre normalement au début, puis la plage
-// 3,5 s → 4,2 s est bouclée tant que l'accélérateur reste maintenu (impression de moteur à fond).
+// Sons du moteur : une seule piste joue à la fois. Les deux sont décodés dans un AudioBuffer afin de boucler
+// précisément un fragment : engine_stand de 1 s à 2 s au repos, engine_accel de 3,5 s à 4,2 s en Défi.
 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
 const audioContext = AudioContextClass ? new AudioContextClass() : null;
+const idleGain = audioContext ? audioContext.createGain() : null;
 const accelGain = audioContext ? audioContext.createGain() : null;
+if (idleGain) {
+  idleGain.gain.value = 0;
+  idleGain.connect(audioContext.destination);
+}
 if (accelGain) {
   accelGain.gain.value = 0;
   accelGain.connect(audioContext.destination);
 }
+let idleBuffer = null;
+let idleSource = null;
+let idleVolume = 0;
 let accelBuffer = null;
 let accelSource = null;
 let accelVolume = 0;
-const accelReady = audioContext
-  ? fetch(`${import.meta.env.BASE_URL}engine_accel.wav`)
-      .then((response) => response.arrayBuffer())
-      .then((data) => audioContext.decodeAudioData(data))
-      .then((buffer) => { accelBuffer = buffer; })
-      .catch((error) => console.warn('Son engine_accel non décodé :', error))
-  : Promise.resolve();
+
+function loadEngineSound(file, onReady) {
+  if (!audioContext) return Promise.resolve();
+  return fetch(`${import.meta.env.BASE_URL}${file}`)
+    .then((response) => response.arrayBuffer())
+    .then((data) => audioContext.decodeAudioData(data))
+    .then(onReady)
+    .catch((error) => console.warn(`Son ${file} non décodé :`, error));
+}
+// Le son démarre normalement au début, puis le fragment choisi est bouclé tant que la piste reste active.
+const idleReady = loadEngineSound('engine_stand.wav', (buffer) => { idleBuffer = buffer; });
+const accelReady = loadEngineSound('engine_accel.wav', (buffer) => { accelBuffer = buffer; });
 
 // Le navigateur n'autorise la lecture qu'après une interaction réelle du joueur.
 function resumeAudioContext() {
@@ -158,15 +165,32 @@ let engineAudioPlaying = false;
 function engineBaseVolume() {
   return engineTrack === 'accel' ? BASE_ENGINE_ACCEL_VOLUME : BASE_ENGINE_IDLE_VOLUME;
 }
-function playEngineAudio(audio) {
-  const playback = audio.play();
-  if (playback?.catch) {
-    playback.catch((error) => {
-      if (error?.name === 'AbortError') return; // changement de source rapide : on ignore
-      engineAudioPlaying = false;
-      console.warn('Son du moteur non démarré :', audio.currentSrc, error);
-    });
-  }
+
+function startIdleEngine() {
+  if (!audioContext || idleSource || engineTrack !== 'stand') return;
+  idleReady.then(() => {
+    // Le joueur a peut-être changé de piste ou quitté la course pendant le décodage.
+    if (idleSource || !idleBuffer || engineTrack !== 'stand' || !engineAudioPlaying) return;
+    const source = audioContext.createBufferSource();
+    source.buffer = idleBuffer;
+    source.loop = true;
+    source.loopStart = Math.min(1, idleBuffer.duration);
+    source.loopEnd = Math.min(2, idleBuffer.duration);
+    source.connect(idleGain);
+    idleVolume = 0;
+    idleGain.gain.value = 0;
+    source.start(audioContext.currentTime, 0); // début normal, puis boucle 1 s → 2 s
+    idleSource = source;
+  });
+}
+
+function stopIdleEngine() {
+  if (!idleSource) return;
+  idleVolume = 0;
+  if (idleGain) idleGain.gain.value = 0;
+  try { idleSource.stop(); } catch { /* source déjà arrêtée */ }
+  idleSource.disconnect();
+  idleSource = null;
 }
 
 function startAccelEngine() {
@@ -200,21 +224,14 @@ function startEngineAudio() {
   if (engineAudioPlaying || document.visibilityState !== 'visible') return;
   engineAudioPlaying = true;
   if (engineTrack === 'accel') startAccelEngine();
-  else {
-    engineIdleAudio.volume = 0; // fondu montant dans updateEngineAudio
-    playEngineAudio(engineIdleAudio);
-  }
+  else startIdleEngine();
 }
 
 function stopEngineAudio(reset = false) {
   engineAudioPlaying = false;
   engineTrack = 'stand';
   stopAccelEngine();
-  engineIdleAudio.pause();
-  if (reset) {
-    engineIdleAudio.currentTime = 0;
-    engineIdleAudio.volume = 0;
-  }
+  stopIdleEngine();
 }
 
 // Remplace la piste jouée : l'ancienne est coupée avant que la nouvelle ne démarre (aucune superposition).
@@ -222,15 +239,11 @@ function setEngineTrack(track) {
   if (track === engineTrack) return;
   engineTrack = track;
   if (track === 'accel') {
-    engineIdleAudio.pause();
-    engineIdleAudio.volume = 0;
+    stopIdleEngine();
     if (engineAudioPlaying) startAccelEngine();
   } else {
     stopAccelEngine();
-    if (engineAudioPlaying) {
-      engineIdleAudio.volume = 0;
-      playEngineAudio(engineIdleAudio);
-    }
+    if (engineAudioPlaying) startIdleEngine();
   }
 }
 
@@ -252,7 +265,8 @@ function updateEngineAudio(delta, boosting) {
     accelVolume += (target - accelVolume) * Math.min(1, delta * 12);
     if (accelGain) accelGain.gain.value = accelVolume;
   } else {
-    engineIdleAudio.volume += (target - engineIdleAudio.volume) * Math.min(1, delta * 12);
+    idleVolume += (target - idleVolume) * Math.min(1, delta * 12);
+    if (idleGain) idleGain.gain.value = idleVolume;
   }
 }
 
@@ -264,7 +278,8 @@ function applyMasterVolume() {
     accelVolume = BASE_ENGINE_ACCEL_VOLUME * masterVolume;
     if (accelGain) accelGain.gain.value = accelVolume;
   } else {
-    engineIdleAudio.volume = BASE_ENGINE_IDLE_VOLUME * masterVolume;
+    idleVolume = BASE_ENGINE_IDLE_VOLUME * masterVolume;
+    if (idleGain) idleGain.gain.value = idleVolume;
   }
 }
 
@@ -517,12 +532,13 @@ const circuitWorld = new THREE.Group();
 circuitWorld.visible = false;
 world.add(circuitWorld);
 const circuitTrack = createCircuitTrack();
-createCircuitRoad(circuitWorld, circuitTrack);
+const circuitRoad = createCircuitRoad(circuitWorld, circuitTrack);
 const circuitMinimap = createCircuitMinimap(document.getElementById('circuit-minimap'), circuitTrack);
 
-const START_S = circuitTrack.start; // ligne de départ / arrivée du circuit
+const START_S = circuitTrack.start; // position initiale de la moto sur la grille
+const FINISH_S = circuitTrack.finish; // damier, 5 m devant la moto
 let playerS = START_S;
-let lapStart = START_S;
+let lapStart = FINISH_S; // le tour est compté au passage du damier, pas à la position de départ
 let playerHeading = 0; // direction du joueur (theta du parcours)
 track.update(playerS);
 
@@ -554,8 +570,9 @@ function refreshGuide() {
   else guide.setObjectives(onBoard.filter((_, i) => deliveryPoints.isActive(i)));
 }
 let stationTemplate = null; // modèle StationEssence (models.glb), une fois chargé
-let lampTemplate = null; // lampadaire (models.glb), gabarit des lampadaires de la ville
+let lampTemplate = null; // lampadaire (models.glb), gabarit des lampadaires de la ville et du circuit
 let streetLights = null; // lampadaires du terre-plein des grandes routes (streetLights.js)
+let circuitLights = null; // lampadaires sur les deux bords du Circuit 1 (Défi)
 let stationsPlaced = false;
 
 // Pose les bâtiments des stations dès que la ville et le modèle sont prêts (l'un ou l'autre peut arriver en
@@ -564,6 +581,13 @@ let stationsPlaced = false;
 function placeLampsIfReady() {
   if (streetLights || !deliveryCity || !lampTemplate) return;
   streetLights = createStreetLights(deliveryWorld, lampTemplate, deliveryCity.userData.lampSpots);
+  applySkyColor(cotonouHours());
+}
+
+// Lampadaires du Défi : le Circuit 1 est statique, ils sont posés dès que le modèle est disponible.
+function placeCircuitLampsIfReady() {
+  if (circuitLights || !lampTemplate) return;
+  circuitLights = createCircuitLamps(circuitWorld, lampTemplate, circuitTrack);
   applySkyColor(cotonouHours());
 }
 
@@ -856,6 +880,7 @@ new GLTFLoader().load(
       lampTemplate.removeFromParent();
       lampTemplate.position.set(0, 0, 0);
       placeLampsIfReady();
+      placeCircuitLampsIfReady();
     }
     // models.glb contient tous les modèles du projet (décor, voitures…), placés côte à côte dans Blender.
     // Seules les motos jouables et le pilote doivent suivre le joueur : on retire tous les autres nœuds racine.
@@ -1017,7 +1042,7 @@ function restart() {
   displayedDistance = -1;
   player.rotation.set(0, 0, 0);
   playerS = START_S;
-  lapStart = START_S;
+  lapStart = FINISH_S;
   activeTrack.reset(playerS);
   // Départ à l'arrêt sur le trottoir de droite : « couloir » d'indice laneCount() (juste après le dernier)
   currentLeg = activeTrack.legAt(playerS);
@@ -1991,7 +2016,9 @@ function applySkyColor(hours) {
   const night = hours >= HEADLIGHT_ON || hours < HEADLIGHT_OFF;
   headlight.intensity = night ? HEADLIGHT_INTENSITY : 0;
   setVehicleLights(night); // phares et feux arrière des voitures
-  streetLights?.setOn(hours >= LAMP_ON || hours < LAMP_OFF);
+  const lampsOn = hours >= LAMP_ON || hours < LAMP_OFF;
+  streetLights?.setOn(lampsOn);
+  circuitLights?.setOn(lampsOn);
   if (night !== lightsAtNight) {
     lightsAtNight = night;
     updateBikeLights(); // phare et feu arrière de la moto
@@ -2005,6 +2032,7 @@ function animate(timestamp) {
   timer.update(timestamp);
   // Plafonné pour éviter un grand saut après un onglet resté en arrière-plan
   const delta = Math.min(timer.getDelta(), 0.1);
+  circuitRoad.userData.updateFlag?.(timestamp * 0.001); // vague horizontale du drapeau du Défi
   let speedEffect = 0; // intensité des traînées : 0 sauf turbo en Défi
   let engineBoosting = false; // garde l'appui sur l'accélérateur pour le changement de piste moteur
 

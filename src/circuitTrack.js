@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import {
-  createPavedMaterial,
   ROAD_HALF_WIDTH,
-  ROAD_REPEAT,
   LANE_COUNT,
   LANE_WIDTH,
-  CHUNK_LENGTH,
 } from './road.js';
 import { applyWorldBend } from './worldBend.js';
+import { createStreetLights } from './streetLights.js';
+import { createAsphaltTexture, ASPHALT_TILE } from './deliveryCity.js';
 
 // Circuit fermé du mode Défi : un « stade » (deux lignes droites reliées par deux demi-cercles),
 // calqué sur le SVG circuit_1.svg. Contrairement à track.js, il n'y a ni carrefour ni choix de virage :
@@ -23,7 +22,8 @@ export const CIRCUIT_RADIUS = RADIUS;
 export const CIRCUIT_STRAIGHT = STRAIGHT;
 const ARC = Math.PI * RADIUS; // longueur d'un demi-cercle (m)
 export const CIRCUIT_LENGTH = 2 * STRAIGHT + 2 * ARC;
-export const CIRCUIT_START = STRAIGHT / 2; // milieu de la ligne droite du haut, comme dans circuit_1.svg
+export const CIRCUIT_START = STRAIGHT / 2; // position de départ de la moto, au milieu de la ligne droite du haut
+export const CIRCUIT_FINISH = CIRCUIT_START + 5; // damier de départ/arrivée, 5 m devant la moto
 
 const rightOf = (theta) => ({ x: Math.cos(theta), z: -Math.sin(theta) });
 const wrap = (s) => ((s % CIRCUIT_LENGTH) + CIRCUIT_LENGTH) % CIRCUIT_LENGTH;
@@ -118,6 +118,7 @@ export function createCircuitTrack() {
   return {
     length: CIRCUIT_LENGTH,
     start: CIRCUIT_START,
+    finish: CIRCUIT_FINISH,
     update() {}, // aucun carrefour : rien à créer ni à recycler en cours de course
     reset() {},
     pose,
@@ -129,8 +130,9 @@ export function createCircuitTrack() {
   };
 }
 
-// Route du circuit : une bande continue (pavés de l'atlas), des bordures rouge/blanc et une ligne
-// de départ en damier. Tout est statique ; le monde entier est ensuite déplacé/tourné par placeWorld().
+// Route du circuit : une bande continue de goudron (même texture que les grandes routes de Livraison),
+// des bordures rouge/blanc et un drapeau à damier flottant au-dessus de la ligne d'arrivée. Tout est statique ;
+// le monde entier est ensuite déplacé/tourné par placeWorld().
 export function createCircuitRoad(world, track) {
   const group = new THREE.Group();
   world.add(group);
@@ -138,9 +140,8 @@ export function createCircuitRoad(world, track) {
   const half = ROAD_HALF_WIDTH;
   const roadWidth = 2 * half;
   const curbWidth = 1.2;
-  const paveTile = 2;
   const sampleCount = Math.ceil(CIRCUIT_LENGTH / 4);
-  const textureTurns = Math.round(CIRCUIT_LENGTH / CHUNK_LENGTH);
+  const textureTurns = Math.max(1, Math.round(CIRCUIT_LENGTH / ASPHALT_TILE)); // motif raccordé au départ
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
 
@@ -156,7 +157,7 @@ export function createCircuitRoad(world, track) {
     roadUvs.push(0, v);
     track.pose(s, half, b);
     roadPositions.push(b.x, b.y, b.z);
-    roadUvs.push(roadWidth / paveTile, v);
+    roadUvs.push(1, v);
     if (i < sampleCount) {
       const p = i * 2;
       roadIndices.push(p, p + 1, p + 3, p, p + 3, p + 2);
@@ -167,18 +168,22 @@ export function createCircuitRoad(world, track) {
   roadGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(roadUvs, 2));
   roadGeometry.setIndex(roadIndices);
   roadGeometry.computeVertexNormals();
-  const roadMaterial = createPavedMaterial(
-    new THREE.Vector2(roadWidth / paveTile, ROAD_REPEAT.y)
+  const roadMaterial = applyWorldBend(
+    new THREE.MeshStandardMaterial({
+      map: createAsphaltTexture(2, 0, ROAD_HALF_WIDTH),
+      roughness: 0.95,
+      metalness: 0,
+    })
   );
   group.add(new THREE.Mesh(roadGeometry, roadMaterial));
 
-  // --- Bordures, ligne médiane et ligne de départ (couleurs par sommet) ---
+  // --- Bordures et ligne de départ (couleurs par sommet) ---
+  // Le marquage blanc (bords et tirets médians) vient directement de la texture de goudron, comme en Livraison.
   const colorPositions = [];
   const colorValues = [];
   const colorIndices = [];
   const white = new THREE.Color(0xffffff);
   const red = new THREE.Color(0xe53935);
-  const yellow = new THREE.Color(0xffd45e);
   const black = new THREE.Color(0x111111);
 
   function addQuad(p0, p1, p2, p3, color) {
@@ -217,25 +222,79 @@ export function createCircuitRoad(world, track) {
     strip(s0, s1, half, half + curbWidth, color);
   }
 
-  // Ligne médiane pointillée
-  const dashStep = 8;
-  for (let s = 0; s < CIRCUIT_LENGTH; s += dashStep) {
-    strip(s, Math.min(s + dashStep * 0.55, CIRCUIT_LENGTH), -0.12, 0.12, yellow);
+  // Arrivée : drapeau à damier flottant, 3 m au-dessus du sol, sur toute la largeur de la route.
+  // Il remplace l'ancien damier peint au sol, est opaque à 50 %, ondule horizontalement de la droite vers
+  // la gauche (côté +latéral vers -latéral) et flotte verticalement sur 20 cm (haut ↔ bas).
+  const flagPositions = [];
+  const flagColors = [];
+  const flagIndices = [];
+  const flagLaterals = [];
+  const flagBottom = 3;
+  const flagHeight = 1.6;
+  const checkCols = 8;
+  const checkRows = 4;
+  const subdiv = 4; // chaque case du damier est découpée en 4 × 4 quads pour une vague fluide
+  const flagCols = checkCols * subdiv;
+  const flagRows = checkRows * subdiv;
+  const flagPoint = new THREE.Vector3();
+  function flagCorner(lateral, y) {
+    track.pose(CIRCUIT_FINISH, lateral, flagPoint);
+    flagPoint.y = y;
+    flagLaterals.push(lateral);
+    return [flagPoint.x, flagPoint.y, flagPoint.z];
   }
-
-  // Départ / arrivée : damier 8 × 4 traversant la route
-  const startDepth = 2.4;
-  const cols = 8;
-  const rows = 4;
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const s0 = CIRCUIT_START - startDepth / 2 + (row * startDepth) / rows;
-      const s1 = CIRCUIT_START - startDepth / 2 + ((row + 1) * startDepth) / rows;
-      const l0 = -half + (col * roadWidth) / cols;
-      const l1 = -half + ((col + 1) * roadWidth) / cols;
-      strip(s0, s1, l0, l1, (row + col) % 2 ? black : white);
+  function addFlagQuad(l0, l1, y0, y1, color) {
+    const start = flagPositions.length / 3;
+    for (const p of [flagCorner(l0, y0), flagCorner(l1, y0), flagCorner(l1, y1), flagCorner(l0, y1)]) {
+      flagPositions.push(...p);
+      flagColors.push(color.r, color.g, color.b);
+    }
+    flagIndices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+  }
+  for (let row = 0; row < flagRows; row++) {
+    const y0 = flagBottom + (row * flagHeight) / flagRows;
+    const y1 = flagBottom + ((row + 1) * flagHeight) / flagRows;
+    for (let col = 0; col < flagCols; col++) {
+      const l0 = -half + (col * roadWidth) / flagCols;
+      const l1 = -half + ((col + 1) * roadWidth) / flagCols;
+      const checkCol = Math.floor(col / subdiv);
+      const checkRow = Math.floor(row / subdiv);
+      addFlagQuad(l0, l1, y0, y1, (checkRow + checkCol) % 2 ? black : white);
     }
   }
+  const flagGeometry = new THREE.BufferGeometry();
+  flagGeometry.setAttribute('position', new THREE.Float32BufferAttribute(flagPositions, 3));
+  flagGeometry.setAttribute('color', new THREE.Float32BufferAttribute(flagColors, 3));
+  flagGeometry.setIndex(flagIndices);
+  flagGeometry.computeVertexNormals();
+  const flagMaterial = applyWorldBend(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide,
+      transparent: true, opacity: 0.5, depthWrite: false,
+    })
+  );
+  group.add(new THREE.Mesh(flagGeometry, flagMaterial));
+
+  // Onde horizontale : le drapeau ondule dans le sens de la piste, avec une vague qui court le long de sa largeur.
+  const flagBase = flagPositions.slice();
+  const flagPos = flagGeometry.attributes.position;
+  const flagTheta = track.pose(CIRCUIT_FINISH, 0, new THREE.Vector3());
+  const waveX = -Math.sin(flagTheta);
+  const waveZ = -Math.cos(flagTheta);
+  group.userData.updateFlag = (time) => {
+    const array = flagPos.array;
+    const floatY = 0.1 * Math.sin(time * 1.5); // 20 cm de course totale, du haut vers le bas
+    for (let i = 0; i < flagLaterals.length; i++) {
+      // + time : la phase décroît en x, donc la vague va de la droite (+latéral) vers la gauche.
+      const offset = 0.35 * Math.sin(flagLaterals[i] * 2.1 + time * 4);
+      const j = i * 3;
+      array[j] = flagBase[j] + waveX * offset;
+      array[j + 1] = flagBase[j + 1] + floatY;
+      array[j + 2] = flagBase[j + 2] + waveZ * offset;
+    }
+    flagPos.needsUpdate = true;
+    flagGeometry.computeVertexNormals();
+  };
 
   const colorGeometry = new THREE.BufferGeometry();
   colorGeometry.setAttribute('position', new THREE.Float32BufferAttribute(colorPositions, 3));
@@ -248,4 +307,25 @@ export function createCircuitRoad(world, track) {
   group.add(new THREE.Mesh(colorGeometry, colorMaterial));
 
   return group;
+}
+
+// Lampadaires du Circuit 1 : un tous les 50 m environ, de chaque côté de la route, avec le bras orienté
+// vers la chaussée. Le pas est réparti uniformément sur la boucle fermée pour éviter un trou au raccord.
+export function createCircuitLamps(world, template, track) {
+  const LAMP_STEP = 50; // m entre deux lampadaires d'un même côté
+  const LAMP_LATERAL = ROAD_HALF_WIDTH + 1.8; // au-delà des bordures (4,5 + 1,2 m)
+  const count = Math.round(CIRCUIT_LENGTH / LAMP_STEP);
+  const spots = [];
+  const left = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    const s = (i * CIRCUIT_LENGTH) / count;
+    // `pose` renvoie theta : le bras du modèle (+X) suit right(theta) = (cos θ, -sin θ).
+    // À gauche de la route, on pointe vers +right(theta) ; à droite, vers -right(theta).
+    const leftTheta = track.pose(s, -LAMP_LATERAL, left);
+    spots.push({ x: left.x, y: 0, z: left.z, angle: leftTheta });
+    const rightTheta = track.pose(s, LAMP_LATERAL, right);
+    spots.push({ x: right.x, y: 0, z: right.z, angle: rightTheta + Math.PI });
+  }
+  return createStreetLights(world, template, spots);
 }

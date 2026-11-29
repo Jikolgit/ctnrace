@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { applyWorldBend } from './worldBend.js';
 import { MEDIAN_HEIGHT } from './deliveryCity.js';
 
-// Lampadaires du mode Livraison (modèle « lampadaire » de models.glb) : sur le terre-plein central des grandes
-// routes goudronnées (emplacements calculés par deliveryCity.js : userData.lampSpots). Mât gris ; la lampe
-// (pièce « lampadaire_light », au bout du bras) brille la nuit et éclaire le sol en dessous.
+// Lampadaires (modèle « lampadaire » de models.glb) : sur le terre-plein central des grandes routes en Livraison
+// (emplacements calculés par deliveryCity.js : userData.lampSpots), et sur les deux bords du Circuit 1 en Défi
+// (circuitTrack.js). Mât gris ; la lampe (pièce « lampadaire_light », au bout du bras) brille la nuit et éclaire
+// le sol en dessous. Chaque spot peut préciser sa hauteur `y` (par défaut MEDIAN_HEIGHT pour la Livraison).
 //
 // Lumière au sol : une vraie lumière par lampadaire serait trop lourde (des dizaines de lumières recalculées pour
 // chaque pixel, surtout sur téléphone). À la place, une tache lumineuse (disque dégradé, mélange additif : elle
@@ -108,7 +109,7 @@ export function createStreetLights(parent, template, spots) {
   const one = new THREE.Vector3(1, 1, 1);
   spots.forEach((spot, i) => {
     rotation.setFromAxisAngle(up, spot.angle);
-    position.set(spot.x, MEDIAN_HEIGHT, spot.z); // posé sur le terre-plein
+    position.set(spot.x, spot.y ?? MEDIAN_HEIGHT, spot.z); // terre-plein en Livraison, sol du circuit en Défi
     matrix.compose(position, rotation, one);
     poles?.setMatrixAt(i, matrix);
     bulbs?.setMatrixAt(i, matrix);

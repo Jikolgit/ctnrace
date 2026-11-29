@@ -25,7 +25,7 @@ const HEIGHT_MAX = 22;
 const GAP_CHANCE = 0.4; // probabilité d'une ruelle avant un bâtiment
 const GAP_MIN = 0.5;
 const GAP_MAX = 1.5;
-const ASPHALT_TILE = 6; // longueur (m) couverte par la texture du goudron
+export const ASPHALT_TILE = 6; // longueur (m) couverte par la texture du goudron
 export const MEDIAN_HEIGHT = 0.2; // hauteur de la bordure du terre-plein central
 const LAMP_SPACING = 25; // m : écart entre deux lampadaires sur le terre-plein
 const LAMP_MARGIN = 5; // m : pas de lampadaire tout près d'un carrefour
@@ -48,7 +48,7 @@ const ASPHALT_COLOR = '#45484d';
 // ASPHALT_TILE m. Deux chaussées de lanes / 2 couloirs séparées par le terre-plein (median m, couvert par
 // la bordure en 3D) : ligne blanche discontinue entre les couloirs d'un même sens, lignes blanches
 // continues le long des trottoirs et du terre-plein (marquage blanc, comme au Bénin).
-function createAsphaltTexture(lanes, median, laneWidth) {
+export function createAsphaltTexture(lanes, median, laneWidth) {
   const PX = 32; // pixels par mètre
   const width = lanes * laneWidth + median;
   const canvas = document.createElement('canvas');
