@@ -1,6 +1,6 @@
 // Compteur de vitesse : fond noir, graduations blanches, aiguille et valeur numérique.
 // Construit en SVG. Le cadran peut être regradué (setSpeedometerLimit) : 60 km/h pour les motos
-// habituelles, 80 km/h pour moto_1 en mode Défi (son turbo monte justement à 80 km/h, en 5 s).
+// habituelles en Livraison, 80 km/h en mode Défi (toutes les motos ont le même turbo, 80 km/h en 5 s).
 const NS = 'http://www.w3.org/2000/svg';
 const CX = 100;
 const CY = 100;

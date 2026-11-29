@@ -95,45 +95,146 @@ function showStartHint(side, verb, uturn = false) {
 }
 const menuButton = document.getElementById('to-menu');
 
+// Volume général : réglable dans les Paramètres et conservé sur cet appareil.
+// Il multiplie les volumes de base de la musique et du moteur (0 = muet, 1 = normal).
+const BASE_MUSIC_VOLUME = 0.28;
+const BASE_ENGINE_IDLE_VOLUME = 0.5; // engine_stand à 50 % (avant le réglage global des Paramètres)
+const BASE_ENGINE_ACCEL_VOLUME = 0.3; // engine_accel à 30 %
+const VOLUME_SETTING_KEY = 'ctnrace-volume';
+let masterVolume = 1;
+try {
+  const storedVolume = localStorage.getItem(VOLUME_SETTING_KEY);
+  if (storedVolume !== null && Number.isFinite(Number(storedVolume))) {
+    masterVolume = Math.min(1, Math.max(0, Number(storedVolume) / 100));
+  }
+} catch {
+  // Si le stockage est bloqué, le volume reste à 100 % pour cette session.
+}
+
 // Musique d'ambiance du menu principal.
 // Le navigateur bloque l'autoplay sonore avant la première interaction du joueur.
 const menuMusic = new Audio(`${import.meta.env.BASE_URL}cotonou_sprint.mp3`);
 menuMusic.loop = true;
 menuMusic.preload = 'auto';
-menuMusic.volume = 0.28;
+menuMusic.volume = BASE_MUSIC_VOLUME * masterVolume;
 
-// Sons du moteur : les deux pistes tournent en boucle et leurs volumes sont fondus
-// progressivement selon la vitesse réelle. Le son haut régime est réservé au turbo du mode Défi.
-const engineIdleAudio = new Audio(`${import.meta.env.BASE_URL}motorcycle_engine_1.wav`);
-const engineAccelerationAudio = new Audio(`${import.meta.env.BASE_URL}motorcycle_engine_1_acceleration.wav`);
-for (const audio of [engineIdleAudio, engineAccelerationAudio]) {
-  audio.loop = true;
-  audio.preload = 'auto';
+// Sons du moteur : une seule piste joue à la fois. engine_stand en conditions normales,
+// engine_accel pendant l'appui sur l'accélérateur en Défi (toutes motos).
+const engineIdleAudio = new Audio(`${import.meta.env.BASE_URL}engine_stand.wav`);
+engineIdleAudio.loop = true;
+engineIdleAudio.preload = 'auto';
+
+// engine_accel est décodé dans un AudioBuffer : le son démarre normalement au début, puis la plage
+// 3,5 s → 4,2 s est bouclée tant que l'accélérateur reste maintenu (impression de moteur à fond).
+const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+const audioContext = AudioContextClass ? new AudioContextClass() : null;
+const accelGain = audioContext ? audioContext.createGain() : null;
+if (accelGain) {
+  accelGain.gain.value = 0;
+  accelGain.connect(audioContext.destination);
 }
-engineIdleAudio.volume = 0.32;
-engineAccelerationAudio.volume = 0;
+let accelBuffer = null;
+let accelSource = null;
+let accelVolume = 0;
+const accelReady = audioContext
+  ? fetch(`${import.meta.env.BASE_URL}engine_accel.wav`)
+      .then((response) => response.arrayBuffer())
+      .then((data) => audioContext.decodeAudioData(data))
+      .then((buffer) => { accelBuffer = buffer; })
+      .catch((error) => console.warn('Son engine_accel non décodé :', error))
+  : Promise.resolve();
+
+// Le navigateur n'autorise la lecture qu'après une interaction réelle du joueur.
+function resumeAudioContext() {
+  if (audioContext?.state === 'suspended') audioContext.resume();
+}
+for (const event of ['pointerdown', 'keydown', 'touchstart']) {
+  document.addEventListener(event, resumeAudioContext, { passive: true });
+}
+
+let engineTrack = 'stand'; // 'stand' ou 'accel'
 let engineAudioPlaying = false;
 
-function startEngineAudio() {
-  if (engineAudioPlaying || document.visibilityState !== 'visible') return;
-  engineAudioPlaying = true;
-  for (const audio of [engineIdleAudio, engineAccelerationAudio]) {
-    audio.play().catch((error) => {
+function engineBaseVolume() {
+  return engineTrack === 'accel' ? BASE_ENGINE_ACCEL_VOLUME : BASE_ENGINE_IDLE_VOLUME;
+}
+function playEngineAudio(audio) {
+  const playback = audio.play();
+  if (playback?.catch) {
+    playback.catch((error) => {
+      if (error?.name === 'AbortError') return; // changement de source rapide : on ignore
       engineAudioPlaying = false;
       console.warn('Son du moteur non démarré :', audio.currentSrc, error);
     });
   }
 }
 
-function stopEngineAudio(reset = false) {
-  engineAudioPlaying = false;
-  for (const audio of [engineIdleAudio, engineAccelerationAudio]) {
-    audio.pause();
-    if (reset) audio.currentTime = 0;
+function startAccelEngine() {
+  if (!audioContext || accelSource || engineTrack !== 'accel') return;
+  accelReady.then(() => {
+    // Le joueur a peut-être relâché pendant le décodage, ou un autre démarrage a déjà eu lieu.
+    if (accelSource || !accelBuffer || engineTrack !== 'accel' || !engineAudioPlaying) return;
+    const source = audioContext.createBufferSource();
+    source.buffer = accelBuffer;
+    source.loop = true;
+    source.loopStart = Math.min(3.5, accelBuffer.duration);
+    source.loopEnd = Math.min(4.2, accelBuffer.duration);
+    source.connect(accelGain);
+    accelVolume = 0;
+    accelGain.gain.value = 0;
+    source.start(audioContext.currentTime, 0); // début normal, puis boucle 3,5 s → 4,2 s
+    accelSource = source;
+  });
+}
+
+function stopAccelEngine() {
+  if (!accelSource) return;
+  accelVolume = 0;
+  if (accelGain) accelGain.gain.value = 0;
+  try { accelSource.stop(); } catch { /* source déjà arrêtée */ }
+  accelSource.disconnect();
+  accelSource = null;
+}
+
+function startEngineAudio() {
+  if (engineAudioPlaying || document.visibilityState !== 'visible') return;
+  engineAudioPlaying = true;
+  if (engineTrack === 'accel') startAccelEngine();
+  else {
+    engineIdleAudio.volume = 0; // fondu montant dans updateEngineAudio
+    playEngineAudio(engineIdleAudio);
   }
 }
 
-function updateEngineAudio(delta) {
+function stopEngineAudio(reset = false) {
+  engineAudioPlaying = false;
+  engineTrack = 'stand';
+  stopAccelEngine();
+  engineIdleAudio.pause();
+  if (reset) {
+    engineIdleAudio.currentTime = 0;
+    engineIdleAudio.volume = 0;
+  }
+}
+
+// Remplace la piste jouée : l'ancienne est coupée avant que la nouvelle ne démarre (aucune superposition).
+function setEngineTrack(track) {
+  if (track === engineTrack) return;
+  engineTrack = track;
+  if (track === 'accel') {
+    engineIdleAudio.pause();
+    engineIdleAudio.volume = 0;
+    if (engineAudioPlaying) startAccelEngine();
+  } else {
+    stopAccelEngine();
+    if (engineAudioPlaying) {
+      engineIdleAudio.volume = 0;
+      playEngineAudio(engineIdleAudio);
+    }
+  }
+}
+
+function updateEngineAudio(delta, boosting) {
   const shouldPlay = started && !paused && !gameOver && !inMenu && document.visibilityState === 'visible';
   if (!shouldPlay) {
     if (engineAudioPlaying) stopEngineAudio();
@@ -141,17 +242,30 @@ function updateEngineAudio(delta) {
   }
   if (!engineAudioPlaying) startEngineAudio();
 
-  // Le son haut régime n'est mélangé qu'en Défi, lorsque la moto bike_1 utilise son turbo.
-  // En Livraison, le bouton reste un frein et cette piste demeure silencieuse.
-  const turbo = gameMode === 'challenge' && bikeName === 'bike_1';
-  const highRpm = turbo
-    ? THREE.MathUtils.clamp((speed - SPEED) / (BOOST_SPEED - SPEED), 0, 1)
-    : 0;
-  const blend = Math.min(1, delta * 4);
-  const idleTarget = 0.32 * (1 - highRpm * 0.8);
-  const accelerationTarget = 0.5 * highRpm;
-  engineIdleAudio.volume += (idleTarget - engineIdleAudio.volume) * blend;
-  engineAccelerationAudio.volume += (accelerationTarget - engineAccelerationAudio.volume) * blend;
+  // Accélération : en Défi avec n'importe quelle moto et touche/bouton maintenu.
+  const canBoost = gameMode === 'challenge';
+  setEngineTrack(canBoost && boosting ? 'accel' : 'stand');
+
+  // Fondu très court sur la piste active seulement, pour éviter un clic au changement de source.
+  const target = engineBaseVolume() * masterVolume;
+  if (engineTrack === 'accel') {
+    accelVolume += (target - accelVolume) * Math.min(1, delta * 12);
+    if (accelGain) accelGain.gain.value = accelVolume;
+  } else {
+    engineIdleAudio.volume += (target - engineIdleAudio.volume) * Math.min(1, delta * 12);
+  }
+}
+
+// La musique et la piste moteur active sont mises à jour immédiatement quand le joueur change le volume.
+function applyMasterVolume() {
+  menuMusic.volume = BASE_MUSIC_VOLUME * masterVolume;
+  if (!engineAudioPlaying) return;
+  if (engineTrack === 'accel') {
+    accelVolume = BASE_ENGINE_ACCEL_VOLUME * masterVolume;
+    if (accelGain) accelGain.gain.value = accelVolume;
+  } else {
+    engineIdleAudio.volume = BASE_ENGINE_IDLE_VOLUME * masterVolume;
+  }
 }
 
 let menuMusicUnlocked = false;
@@ -678,8 +792,8 @@ const BIKES = {
     wheelAxis: 'y',
     rotationY: 0,
     exhaust: new THREE.Vector3(0.22, 0.35, 0.9),
-    riderPosition: new THREE.Vector3(0, 0.05, 0.35),
-    ride: 'Ride_moto_1',
+    riderPosition: new THREE.Vector3(0, 0.02, 0.35),
+    ride: 'Ride_moto_3', // pose assise dédiée exportée pour new_character sur moto_3
     ...motoMaterials,
   },
   tricycle_1: {
@@ -697,6 +811,11 @@ const BIKES = {
   },
 };
 const DEFAULT_BIKE = 'bike_1';
+// En Défi, toutes les motos ont le même turbo à 80 km/h : le cadran doit suivre la même échelle.
+// En Livraison, seule bike_1 gardait historiquement un cadran 80 km/h.
+function speedometerLimitFor(mode, name) {
+  return mode === 'challenge' || name === 'bike_1' ? 80 : 60;
+}
 // Écran « Moto » du menu : nom affiché et description de chaque moto
 const BIKE_CARDS = [
   { name: 'bike_1', label: 'Rave 110', desc: 'Petite moto rouge, maniable en ville.' },
@@ -779,15 +898,14 @@ new GLTFLoader().load(
       wheels.length = 0;
       for (const wheelName of bike.wheels) wheels.push(moto.getObjectByName(wheelName));
 
-      rider.position.copy(bike.riderPosition).add(RIDER_ROOT_OFFSET);
+      rider?.position.copy(bike.riderPosition).add(RIDER_ROOT_OFFSET);
       mixer.stopAllAction();
       const ride = THREE.AnimationClip.findByName(gltf.animations, bike.ride);
       if (ride) {
         mixer.clipAction(ride).play();
         mixer.update(0); // pose figée : inutile de mettre à jour à chaque frame
       }
-      // Seule moto_1 monte à 80 km/h : c'est la seule à utiliser le cadran 80 km/h.
-      setSpeedometerLimit(name === 'bike_1' ? 80 : 60);
+      setSpeedometerLimit(speedometerLimitFor(gameMode, name));
       updateStopButton();
     };
 
@@ -918,6 +1036,8 @@ function restart() {
   placeWorld();
   cameraHeading = playerHeading;
   speed = 0;
+  raceTime = 0; // chrono du Défi remis à zéro avant chaque départ
+  if (gameMode === 'challenge') updateChronometer();
   speedLimit = SPEED; // le turbo revient à 12 m/s à chaque nouvelle course
   releaseStop();
   setFuel(FUEL_MAX);
@@ -1055,6 +1175,7 @@ function placeMenuCamera(delta) {
 function startGame(mode) {
   stopMenuMusic();
   gameMode = mode;
+  setSpeedometerLimit(speedometerLimitFor(mode, bikeName));
   const delivery = mode === 'delivery';
   if (delivery) {
     useCity(missionCity(currentMission)); // la carte de la ville de la mission
@@ -1075,8 +1196,9 @@ function startGame(mode) {
   bendUniforms.uBend.value = 0; // rues droites en Livraison ; le circuit tourne déjà dans sa géométrie
   restart();
   inMenu = false;
+  if (mode === 'challenge') updateChronometer(); // le bandeau du haut affiche le chrono, plus l'heure
   document.body.classList.remove('in-menu', 'in-missions', 'in-circuits');
-  updateStopButton(); // TURBO en Défi avec moto_1, STOP sinon
+  updateStopButton(); // TURBO en Défi (toutes motos), STOP sinon
 }
 
 // Tous les produits livrés : mission réussie, la suivante est débloquée
@@ -1103,6 +1225,7 @@ function showMenu() {
   restart(); // repart d'une scène propre derrière le menu
   setPaused(false);
   inMenu = true;
+  updateClock(); // réaffiche l'heure de Cotonou à la place du chrono du Défi
   playMenuMusic();
   showMenuScene();
   document.body.classList.add('in-menu');
@@ -1110,7 +1233,7 @@ function showMenu() {
   challengeButton.focus();
 }
 
-// Écran Paramètres : le choix de musique est conservé sur cet appareil.
+// Écran Paramètres : le choix de musique et le volume sont conservés sur cet appareil.
 const musicToggle = document.getElementById('music-toggle');
 function updateMusicToggle() {
   musicToggle.setAttribute('aria-checked', String(musicEnabled));
@@ -1140,6 +1263,26 @@ musicToggle.addEventListener('click', () => {
     menuMusic.pause();
     menuMusic.currentTime = 0;
   }
+});
+
+// Volume général : le curseur s'applique immédiatement à toutes les pistes et reste sur cet appareil.
+const volumeSlider = document.getElementById('volume-slider');
+const volumeValue = document.getElementById('volume-value');
+function updateVolumeSetting() {
+  const percent = Math.round(masterVolume * 100);
+  volumeSlider.value = String(percent);
+  volumeValue.textContent = `${percent} %`;
+  applyMasterVolume();
+}
+updateVolumeSetting();
+volumeSlider.addEventListener('input', () => {
+  masterVolume = Math.min(1, Math.max(0, Number(volumeSlider.value) / 100));
+  try {
+    localStorage.setItem(VOLUME_SETTING_KEY, String(Math.round(masterVolume * 100)));
+  } catch {
+    // Le réglage reste valable pour cette session si le stockage est indisponible.
+  }
+  updateVolumeSetting();
 });
 
 // Écran des missions (Livraison) : une case par mission, seules les missions débloquées sont jouables.
@@ -1415,7 +1558,7 @@ window.addEventListener('blur', () => {
   lookingBack = false;
 });
 
-// Espace / bouton tactile STOP maintenu. En Défi avec moto_1, il devient un accélérateur (turbo) :
+// Espace / bouton tactile STOP maintenu. En Défi (toutes motos), il devient un accélérateur (turbo) :
 // le plafond de vitesse monte à 80 km/h (22,22 m/s) en 5 s puis revient à 12 m/s au relâchement. Ailleurs, c'est le
 // frein habituel (arrêt progressif en BRAKE_DISTANCE m, reprise automatique au relâchement).
 // `braking` et `boosting` sont calculés à chaque image dans animate().
@@ -1456,6 +1599,7 @@ function parkedUturn() {
   if (!activeTrack.uturnHere(playerS, parkedSide)) return;
   started = true;
   startEngineAudio();
+  startRaceChronometer();
   startHint.hidden = true;
   currentLane = parkedSide > 0 ? laneCount() - 1 : firstLane();
   startLaneChange();
@@ -1531,6 +1675,7 @@ function steer(direction) {
     if (deliveryState || direction !== -parkedSide) return; // pas pendant la livraison
     started = true;
     startEngineAudio();
+    startRaceChronometer();
     startHint.hidden = true;
     currentLane = parkedSide > 0 ? laneCount() - 1 : firstLane();
     startLaneChange();
@@ -1545,9 +1690,9 @@ function steer(direction) {
 // Légère vibration à chaque appui (API Vibration : Android ; ignorée là où elle n'existe pas, ex. iPhone)
 const BUTTON_VIBRATION = 15; // millisecondes
 const brakeButton = document.getElementById('brake');
-// Le bouton STOP affiche TURBO quand il sert d'accélérateur (Défi + moto_1).
+// Le bouton STOP affiche TURBO quand il sert d'accélérateur (Défi, toutes motos).
 function updateStopButton() {
-  const turbo = gameMode === 'challenge' && bikeName === 'bike_1';
+  const turbo = gameMode === 'challenge';
   brakeButton.textContent = turbo ? 'TURBO' : 'STOP';
   brakeButton.setAttribute('aria-label', turbo ? 'Accélérer' : 'Frein');
 }
@@ -1591,9 +1736,9 @@ window.addEventListener('resize', () => {
 
 // Progression
 const SPEED = 12; // vitesse max normale (m/s)
-const BOOST_SPEED = 80 / 3.6; // vitesse max du turbo de moto_1 : 80 km/h (22,22 m/s), en Défi seulement
+const BOOST_SPEED = 80 / 3.6; // vitesse max du turbo en Défi : 80 km/h (22,22 m/s), toutes motos
 const BOOST_RAMP = (BOOST_SPEED - SPEED) / 5; // ~2,04 m/s² : 80 km/h atteint en 5 s, retour en 5 s
-let speedLimit = SPEED; // plafond courant : 12 → 18 pendant le turbo, puis 12
+let speedLimit = SPEED; // plafond courant : 12 → 22,22 pendant le turbo, puis 12
 let speed = 0; // vitesse actuelle : 0 à l'arrêt au départ, speedLimit en roulant
 let started = false; // la moto roule (false : garée sur un trottoir, au départ ou pour une livraison)
 let parkedSide = 1; // trottoir où la moto est garée : +1 droite, -1 gauche
@@ -1695,6 +1840,7 @@ function setFuel(value) {
   fuelGauge.classList.toggle('low', shown <= 25);
 }
 let gameTime = 0; // temps de jeu, figé pendant la pause
+let raceTime = 0; // chrono du Défi, figé lui aussi pendant la pause
 
 // Ondulation de la route (courbure du monde) : une ligne droite d'au moins BEND_STRAIGHT_MIN mètres,
 // puis une ondulation d'un seul côté (au hasard) qui se forme et s'efface sur BEND_CURVE_MIN à
@@ -1762,8 +1908,34 @@ function updateClock() {
   const hours = cotonouHours();
   const h = Math.floor(hours);
   const m = Math.floor((hours - h) * 60);
-  clockLabel.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  // En Défi, le bandeau du haut est réservé au chrono ; l'heure reste utilisée pour le ciel et les phares.
+  if (gameMode !== 'challenge' || inMenu) {
+    clockLabel.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    clockLabel.setAttribute('aria-label', 'Heure à Cotonou');
+  }
   applySkyColor(hours); // menu et jeu
+}
+
+// Chronomètre du Défi : même emplacement que l'heure, mais il ne démarre qu'au moment où la moto
+// quitte le trottoir pour s'engager sur la piste. Il se fige pendant la pause et s'arrête au dernier tour.
+function formatChronometer(seconds) {
+  const centiseconds = Math.floor(seconds * 100);
+  const minutes = Math.floor(centiseconds / 6000);
+  const secs = Math.floor(centiseconds / 100) % 60;
+  const cs = centiseconds % 100;
+  return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function updateChronometer() {
+  if (gameMode !== 'challenge' || inMenu) return;
+  clockLabel.textContent = formatChronometer(raceTime);
+  clockLabel.setAttribute('aria-label', 'Chronomètre du Défi');
+}
+
+function startRaceChronometer() {
+  if (gameMode !== 'challenge') return;
+  raceTime = 0;
+  updateChronometer();
 }
 
 // Couleur du ciel et du brouillard en jeu selon l'heure de Cotonou (lever ~6 h 15, coucher ~18 h 30 toute l'année,
@@ -1833,7 +2005,8 @@ function animate(timestamp) {
   timer.update(timestamp);
   // Plafonné pour éviter un grand saut après un onglet resté en arrière-plan
   const delta = Math.min(timer.getDelta(), 0.1);
-  let speedEffect = 0; // intensité des traînées : 0 sauf turbo de moto_1 en Défi
+  let speedEffect = 0; // intensité des traînées : 0 sauf turbo en Défi
+  let engineBoosting = false; // garde l'appui sur l'accélérateur pour le changement de piste moteur
 
   // Écran Moto ouvert : la ville n'est plus dessinée (canvas #game caché, fond bleu foncé) ; seul l'aperçu de la
   // moto (garage.js, son propre renderer) tourne. Le survol et la circulation reprennent à la fermeture.
@@ -1846,12 +2019,17 @@ function animate(timestamp) {
   if (!paused && !gameOver && !inMenu) {
     // Démo : la route ondule entre virage gauche et virage droit
     gameTime += delta;
+    if (gameMode === 'challenge' && started) {
+      raceTime += delta;
+      updateChronometer();
+    }
     const delivery = gameMode === 'delivery';
 
-    // Défi + moto_1 : Espace / STOP devient un accélérateur. Le plafond monte de 12 à 22,22 m/s (80 km/h) en 5 s,
-    // puis revient à 12 progressivement au relâchement. Ailleurs, le même appui reste le frein.
-    const turbo = gameMode === 'challenge' && bikeName === 'bike_1';
+    // Défi (toutes motos) : Espace / STOP devient un accélérateur. Le plafond monte de 12 à 22,22 m/s (80 km/h) en 5 s,
+    // puis revient à 12 progressivement au relâchement. En Livraison, le même appui reste le frein.
+    const turbo = gameMode === 'challenge';
     const boosting = turbo && stopHeld;
+    engineBoosting = boosting;
     const braking = stopHeld && !turbo;
     speedLimit = boosting
       ? Math.min(BOOST_SPEED, speedLimit + BOOST_RAMP * delta)
@@ -2139,7 +2317,7 @@ function animate(timestamp) {
   } else updateCamera(delta);
 
   applySpeedEffect(delta, speedEffect);
-  updateEngineAudio(delta);
+  updateEngineAudio(delta, engineBoosting);
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }

@@ -1328,8 +1328,8 @@ body.in-garage #menu {
 
 /* Images par seconde (main.js, updateFps) : tout en haut à droite, au-dessus de tous les écrans, sans gêner les clics */
 
-/* Heure de Cotonou (main.js, updateClock) : en haut au centre, partout (menu, Missions, Moto, jeu) ; le chronomètre
-   de mission passe juste en dessous */
+/* Heure de Cotonou (main.js, updateClock) : en haut au centre, partout (menu, Missions, Moto, jeu).
+   En Défi, le même bandeau affiche le chrono de la course ; le chrono de mission passe juste en dessous. */
 #clock {
   position: fixed;
   top: 16px;
@@ -1342,6 +1342,7 @@ body.in-garage #menu {
   color: #fff;
   font: bold 18px/1 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
   user-select: none;
 }
@@ -1732,7 +1733,7 @@ body.in-menu #speedo {
 body.in-settings #settings-screen { display: grid; }
 body.in-settings #menu { display: none; }
 #settings-screen .menu-main { overflow: hidden; }
-#settings-screen .settings-options { flex: 1; min-height: 0; margin-top: 14px; }
+#settings-screen .settings-options { flex: 1; min-height: 0; margin-top: 14px; overflow-y: auto; }
 #settings-screen .setting-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 16px; border: 1px solid var(--tile-border); border-radius: 8px;
@@ -1751,8 +1752,18 @@ body.in-settings #menu { display: none; }
 .setting-toggle[aria-checked="true"] .toggle-track { background: #2ed35a; }
 .setting-toggle[aria-checked="true"] .toggle-thumb { transform: translateX(18px); }
 .setting-toggle:hover { border-color: #fff; }
+.volume-control {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+  color: #fff; font: 700 13px system-ui, sans-serif;
+}
+.volume-control input[type="range"] {
+  width: 150px; height: 24px; margin: 0; accent-color: #2ed35a; cursor: pointer;
+}
+.volume-control output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 420px) {
   #settings-screen .setting-row { align-items: flex-start; flex-direction: column; }
+  .volume-control { width: 100%; }
+  .volume-control input[type="range"] { flex: 1; width: auto; }
 }
 
 /* Écran Défis : choix du circuit, aperçu et bouton GO sous le circuit sélectionné */
