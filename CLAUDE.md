@@ -18,6 +18,15 @@ sauf mention contraire (« ✅ fait »).
   à son expiration (retour automatique à la moto précédente ou à une moto de base), possibilité de renouveler
   une location, motos concernées, prix selon le modèle, et éventuelle gestion des locations dans l'interface admin.
 
+### Création et personnalisation de motos
+
+- Ajouter un **système de création de motos** permettant au joueur de construire sa propre moto en choisissant et en achetant des **pièces détachées** dans une boutique du jeu.
+- La moto est assemblée à partir de différents composants (par exemple : moteur, roues/pneus, guidon, carrosserie, réservoir, selle et autres éléments à définir).
+- Le joueur peut sélectionner les pièces qu'il souhaite acheter, puis les assembler pour créer une moto personnalisée qui lui appartient.
+- Les pièces pourront éventuellement avoir des caractéristiques différentes (vitesse, accélération, maniabilité, résistance, consommation, etc.) afin que les choix aient un impact sur le comportement de la moto.
+- Le système devra vérifier la compatibilité des pièces entre elles et définir les éléments indispensables pour qu'une moto puisse être utilisée.
+- À préciser : liste et catégories des pièces disponibles, modèles 3D et niveau de modularité des motos, caractéristiques et effets de chaque pièce, prix et rareté, monnaie utilisée pour les achats, déroulement de l'assemblage (boutique ou atelier/garage), possibilité de modifier une moto déjà construite, stockage des motos et des pièces possédées, et éventuelle revente ou amélioration des pièces.
+
 ### Mission d'urgence (à implémenter plus tard)
 
 - Mission de dernière minute qui survient **quand toutes les livraisons d'un niveau sont terminées** : par
