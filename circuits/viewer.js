@@ -58,8 +58,7 @@ scene.add(decorRoot);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 4000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
-controls.autoRotate = true;
-controls.autoRotateSpeed = 0.6;
+controls.autoRotate = false; // rotation automatique désactivée : la caméra bouge uniquement avec l'utilisateur
 controls.maxPolarAngle = Math.PI / 2 - 0.02; // la caméra reste au-dessus du sol
 controls.enablePan = true;
 const VIEW_DIR = new THREE.Vector3(0.15, 1, 0.65).normalize(); // trois quarts au-dessus
