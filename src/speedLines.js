@@ -24,6 +24,7 @@ export function createSpeedLines(camera) {
   const material = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
+    opacity: 0.35, // traînées plus discrètes, légèrement transparentes
     blending: THREE.AdditiveBlending,
     depthTest: false,
     depthWrite: false,
