@@ -212,6 +212,13 @@ circuitLinks.id = 'circuit-links';
 const circuitTitle = document.createElement('h2');
 circuitTitle.textContent = 'Circuits du mode Défi';
 circuitLinks.append(circuitTitle);
+const addCircuitButton = document.createElement('button');
+addCircuitButton.type = 'button';
+addCircuitButton.textContent = '＋ Ajouter';
+addCircuitButton.addEventListener('click', () => {
+  location.href = '/circuits/editor.html';
+});
+circuitLinks.append(addCircuitButton);
 for (const circuit of CIRCUITS) {
   const button = document.createElement('button');
   button.type = 'button';
