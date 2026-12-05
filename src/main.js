@@ -592,7 +592,7 @@ function placeCircuitDecorIfReady() {
   for (const item of savedCircuitDecor) {
     if (item.circuit !== 'circuit_1') continue; // seul Circuit 1 a son tracé 3D pour l'instant
     const template = decorTemplates.get(item.id);
-    if (template) circuitDecorGroup.add(makeDecorObject(template, item.x, item.z));
+    if (template) circuitDecorGroup.add(makeDecorObject(template, item.x, item.z, item.rotation ?? 0));
   }
 }
 // Chargement en arrière-plan : sur Vercel, un démarrage à froid de la fonction peut prendre plus d'une seconde.
