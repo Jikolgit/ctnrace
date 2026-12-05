@@ -64,7 +64,7 @@ const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 4000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = false;
 controls.autoRotate = false;
-controls.enableRotate = false; // aucune rotation de caméra, ni automatique ni par souris/tactile
+controls.enableRotate = true; // rotation manuelle de la caméra à la souris/tactile
 controls.maxPolarAngle = Math.PI / 2 - 0.02; // la caméra reste au-dessus du sol
 controls.enablePan = true;
 const VIEW_DIR = new THREE.Vector3(0.15, 1, 0.65).normalize(); // trois quarts au-dessus
@@ -193,14 +193,30 @@ function removeSelected() {
 }
 removeButton.addEventListener('click', removeSelected);
 
-function rotateSelected(direction) {
+// Rotation continue tant que l'utilisateur maintient l'un des boutons.
+let rotationDirection = 0;
+const ROTATION_SPEED = Math.PI; // radians par seconde (180°/s)
+function startRotation(direction, event) {
   if (!selected) return;
-  selected.group.rotation.y += direction * (Math.PI / 12); // pas de 15 degrés
-  selectionBox.setFromObject(selected.group);
-  syncItems();
+  event?.preventDefault();
+  rotationDirection = direction;
 }
-rotateLeftButton.addEventListener('click', () => rotateSelected(-1));
-rotateRightButton.addEventListener('click', () => rotateSelected(1));
+function stopRotation() {
+  if (rotationDirection && selected) syncItems();
+  rotationDirection = 0;
+}
+for (const [button, direction] of [[rotateLeftButton, -1], [rotateRightButton, 1]]) {
+  button.addEventListener('pointerdown', (event) => {
+    startRotation(direction, event);
+    button.setPointerCapture?.(event.pointerId);
+  });
+  button.addEventListener('pointerup', stopRotation);
+  button.addEventListener('pointercancel', stopRotation);
+  button.addEventListener('lostpointercapture', stopRotation);
+  button.addEventListener('contextmenu', (event) => event.preventDefault());
+}
+window.addEventListener('pointerup', stopRotation);
+window.addEventListener('blur', stopRotation);
 window.addEventListener('keydown', (event) => {
   if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
     event.preventDefault();
@@ -412,8 +428,15 @@ resize();
 nightBox.addEventListener('change', () => lamps?.setOn(nightBox.checked));
 
 const startTime = performance.now();
-renderer.setAnimationLoop(() => {
-  road?.userData.updateFlag?.((performance.now() - startTime) / 1000);
+let previousFrameTime = startTime;
+renderer.setAnimationLoop((time) => {
+  const delta = Math.min((time - previousFrameTime) / 1000, 0.05);
+  previousFrameTime = time;
+  road?.userData.updateFlag?.((time - startTime) / 1000);
+  if (selected && rotationDirection) {
+    selected.group.rotation.y += rotationDirection * ROTATION_SPEED * delta;
+    selectionBox.setFromObject(selected.group);
+  }
   controls.update();
   renderer.render(scene, camera);
 });
