@@ -1,7 +1,24 @@
 {
   "rewrites": [
-    { "source": "/admin", "destination": "/admin/index.html" },
-    { "source": "/modeles", "destination": "/modeles/index.html" },
-    { "source": "/circuits", "destination": "/circuits/index.html" }
+    {
+      "source": "/circuits/editor",
+      "destination": "/circuits/editor.html"
+    },
+    {
+      "source": "/circuits/editor.html",
+      "destination": "/circuits/editor.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/admin/index.html"
+    },
+    {
+      "source": "/modeles",
+      "destination": "/modeles/index.html"
+    },
+    {
+      "source": "/circuits",
+      "destination": "/circuits/index.html"
+    }
   ]
 }
