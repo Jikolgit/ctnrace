@@ -51,14 +51,17 @@ grid.position.y = 0.01;
 scene.add(grid);
 
 const world = new THREE.Group(); // circuit seul (sans le sol), utilisé pour cadrer la caméra
+world.rotation.set(0, 0, 0);
 scene.add(world);
 const decorRoot = new THREE.Group(); // décors posés, hors du cadrage automatique
+decorRoot.rotation.set(0, 0, 0);
 scene.add(decorRoot);
 
 const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 4000);
 const controls = new OrbitControls(camera, canvas);
-controls.enableDamping = true;
-controls.autoRotate = false; // rotation automatique désactivée : la caméra bouge uniquement avec l'utilisateur
+controls.enableDamping = false;
+controls.autoRotate = false;
+controls.enableRotate = false; // aucune rotation de caméra, ni automatique ni par souris/tactile
 controls.maxPolarAngle = Math.PI / 2 - 0.02; // la caméra reste au-dessus du sol
 controls.enablePan = true;
 const VIEW_DIR = new THREE.Vector3(0.15, 1, 0.65).normalize(); // trois quarts au-dessus
@@ -228,7 +231,7 @@ canvas.addEventListener(
     const hit = new THREE.Vector3();
     const offset = new THREE.Vector3();
     if (raycaster.ray.intersectPlane(floor, hit)) offset.copy(object.group.position).sub(hit);
-    dragging = { pointerId: event.pointerId, offset, autoRotate: controls.autoRotate };
+    dragging = { pointerId: event.pointerId, offset };
     controls.enabled = false; // la scène ne tourne plus pendant le déplacement
     controls.autoRotate = false; // y compris la rotation douce, appliquée par update()
     try {
@@ -252,7 +255,6 @@ canvas.addEventListener('pointermove', (event) => {
 
 function endDrag(event) {
   if (!dragging || event.pointerId !== dragging.pointerId) return;
-  controls.autoRotate = dragging.autoRotate;
   dragging = null;
   controls.enabled = true;
   try {
