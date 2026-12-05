@@ -24,6 +24,9 @@ const nightBox = document.getElementById('night');
 const saveButton = document.getElementById('save');
 const saveStatus = document.getElementById('save-status');
 const removeButton = document.getElementById('remove-decor');
+const objectToolbar = document.getElementById('object-toolbar');
+const rotateLeftButton = document.getElementById('rotate-left');
+const rotateRightButton = document.getElementById('rotate-right');
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -138,13 +141,14 @@ function syncItems() {
       id: object.id,
       x: round(object.group.position.x),
       z: round(object.group.position.z),
+      rotation: round(object.group.rotation.y),
     });
   }
 }
 
 function select(object) {
   selected = object;
-  removeButton.hidden = !object;
+  objectToolbar.hidden = !object;
   selectionBox.visible = Boolean(object);
   if (object) selectionBox.setFromObject(object.group);
   for (const [id, button] of tiles) button.classList.toggle('selected', object?.id === id);
@@ -158,7 +162,7 @@ function loadObjectsFor(circuit) {
   for (const item of items.filter((entry) => entry.circuit === circuit)) {
     const template = templates.get(item.id);
     if (!template) continue;
-    const group = makeDecorObject(template, item.x, item.z);
+    const group = makeDecorObject(template, item.x, item.z, item.rotation ?? 0);
     decorRoot.add(group);
     objects.push({ id: item.id, group });
   }
@@ -188,6 +192,15 @@ function removeSelected() {
   syncItems();
 }
 removeButton.addEventListener('click', removeSelected);
+
+function rotateSelected(direction) {
+  if (!selected) return;
+  selected.group.rotation.y += direction * (Math.PI / 12); // pas de 15 degrés
+  selectionBox.setFromObject(selected.group);
+  syncItems();
+}
+rotateLeftButton.addEventListener('click', () => rotateSelected(-1));
+rotateRightButton.addEventListener('click', () => rotateSelected(1));
 window.addEventListener('keydown', (event) => {
   if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
     event.preventDefault();
