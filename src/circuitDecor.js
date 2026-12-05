@@ -42,9 +42,10 @@ export function prepareDecorTemplate(source, style, materials) {
 }
 
 // Groupe positionnable : seul x/z bougent, y reste à 0 pour que l'objet reste au sol.
-export function makeDecorObject(template, x = 0, z = 0) {
+export function makeDecorObject(template, x = 0, z = 0, rotation = 0) {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
+  group.rotation.y = rotation;
   const object = template.prototype.clone(true);
   object.position.y = template.offsetY;
   group.add(object);
