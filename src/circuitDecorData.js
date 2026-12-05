@@ -25,7 +25,8 @@ export function cleanCircuitDecor(input) {
     const z = Number(item.z);
     if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
     const round = (value) => Math.round(Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, value)) * 100) / 100;
-    result.push({ circuit: item.circuit, id: item.id, x: round(x), z: round(z) });
+    const rotation = Number(item.rotation ?? 0);
+    result.push({ circuit: item.circuit, id: item.id, x: round(x), z: round(z), rotation: Number.isFinite(rotation) ? Math.round(rotation * 100) / 100 : 0 });
   }
   return result;
 }
