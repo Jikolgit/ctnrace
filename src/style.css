@@ -2024,3 +2024,132 @@ body.in-circuits #menu { display: none; }
     font-size: 16px;
   }
 }
+
+
+/* Correctif mobile v2 : réserver explicitement une ligne à la scène et une au panneau,
+   puis répartir le contenu du panneau sans chevauchement. */
+@media (max-aspect-ratio: 1/1) {
+  #circuits {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 34dvh) minmax(0, 66dvh);
+    min-height: 0;
+  }
+
+  #circuits > .menu-side {
+    display: block;
+    grid-column: 1;
+    grid-row: 1;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  #circuits > .menu-main {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+
+  #circuits .menu-top {
+    flex: 0 0 auto;
+    min-height: 38px;
+  }
+
+  #circuits .title {
+    font-size: clamp(27px, 7vw, 36px);
+  }
+
+  #circuits .circuit-list {
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+    margin-top: 6px;
+    padding: 2px 3px 7px;
+    gap: 8px;
+  }
+
+  #circuits .circuit-card {
+    flex: 0 0 clamp(116px, 39vw, 154px);
+    min-width: 0;
+    padding: 5px;
+  }
+
+  #circuits .circuit-card img {
+    height: clamp(48px, 11vh, 68px);
+  }
+
+  #circuits .circuit-card .circuit-card-name {
+    font-size: 15px;
+  }
+
+  #circuits .circuit-preview {
+    flex: 1 1 0;
+    min-height: 0;
+    margin-top: 7px;
+    padding: 8px;
+    gap: 5px;
+    overflow: hidden;
+  }
+
+  #circuits .circuit-preview img {
+    flex: 1 1 auto;
+    width: 100%;
+    height: 1px;
+    min-height: 0;
+    max-height: 48%;
+    object-fit: contain;
+  }
+
+  #circuits .circuit-preview h2 {
+    flex: 0 0 auto;
+    font-size: clamp(22px, 6vw, 30px);
+    line-height: 1.05;
+  }
+
+  #circuits .circuit-preview p {
+    flex: 0 0 auto;
+    max-width: 42ch;
+    font-size: clamp(12px, 3.3vw, 14px);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  #circuits .go-button {
+    flex: 0 0 50px;
+    height: 50px;
+    margin-top: 8px;
+    font-size: 26px;
+  }
+
+  #circuits .menu-footer {
+    flex: 0 0 auto;
+    margin: 8px -12px 0;
+    padding: 8px 12px 0;
+  }
+
+  #circuits .back-button {
+    height: 44px;
+    font-size: 17px;
+  }
+}
+
+/* Sur les téléphones très bas, compacter les éléments fixes et laisser l'aperçu respirer. */
+@media (max-aspect-ratio: 1/1) and (max-height: 700px) {
+  #circuits {
+    grid-template-rows: minmax(0, 30dvh) minmax(0, 70dvh);
+  }
+
+  #circuits .menu-top { min-height: 32px; }
+  #circuits .circuit-card img { height: 44px; }
+  #circuits .circuit-preview { margin-top: 5px; }
+  #circuits .go-button { flex-basis: 44px; height: 44px; }
+  #circuits .menu-footer { margin-top: 5px; padding-top: 5px; }
+  #circuits .back-button { height: 40px; }
+}
