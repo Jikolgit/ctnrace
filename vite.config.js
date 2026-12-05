@@ -17,6 +17,7 @@ const REWRITES = {
   '/admin': '/admin/index.html',
   '/modeles': '/modeles/index.html',
   '/circuits': '/circuits/index.html',
+  '/circuits/editor': '/circuits/editor.html',
 };
 
 function prettyUrls() {
@@ -135,6 +136,7 @@ export default defineConfig({
         admin: resolve(import.meta.dirname, 'admin/index.html'),
         modeles: resolve(import.meta.dirname, 'modeles/index.html'),
         circuits: resolve(import.meta.dirname, 'circuits/index.html'),
+        circuitEditor: resolve(import.meta.dirname, 'circuits/editor.html'),
       },
     },
   },
