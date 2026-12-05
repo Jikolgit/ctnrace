@@ -156,35 +156,30 @@
         border-color: #fff;
         box-shadow: 0 0 0 1px #fff;
       }
-      #hint {
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: 6px;
-        margin: 0;
-        text-align: center;
-        font-size: 0.8rem;
-        color: var(--muted);
-        pointer-events: none;
+      .object-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 44px;
+        margin: 0 0 8px;
       }
-      .remove-decor {
-        position: absolute;
-        right: 14px;
-        bottom: 14px;
-        z-index: 2;
-        width: 46px;
-        height: 46px;
-        border: 2px solid #fff;
-        border-radius: 50%;
-        background: #d93636;
-        color: #fff;
-        font: 700 28px/1 system-ui, sans-serif;
+      .object-toolbar[hidden] { display: none; }
+      .object-toolbar button {
+        min-width: 48px;
+        height: 42px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: #303840;
+        color: var(--text);
+        font: 600 22px/1 system-ui, sans-serif;
         cursor: pointer;
-        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
       }
-      .remove-decor[hidden] {
-        display: none;
+      .object-toolbar #remove-decor {
+        margin-left: auto;
+        background: #a92f2f;
+        border-color: #d93636;
       }
       section {
         padding: 8px 14px;
@@ -235,11 +230,15 @@
     <main>
       <canvas id="view"></canvas>
       <p id="status">Chargement du circuit…</p>
-      <p id="hint">Glisse pour tourner · clique sur un décor puis sur ✕ pour le retirer · glisse pour le déplacer</p>
-      <button type="button" id="remove-decor" class="remove-decor" aria-label="Retirer l'objet sélectionné" hidden>×</button>
+      
     </main>
 
     <section>
+      <div id="object-toolbar" class="object-toolbar" hidden aria-label="Actions sur l'objet sélectionné">
+        <button type="button" id="rotate-left" aria-label="Tourner vers la gauche" title="Rotation gauche">↶</button>
+        <button type="button" id="rotate-right" aria-label="Tourner vers la droite" title="Rotation droite">↷</button>
+        <button type="button" id="remove-decor" aria-label="Retirer l'objet sélectionné" title="Retirer">×</button>
+      </div>
       <div id="decor-tiles" class="decor-tiles" aria-label="Décor à placer"></div>
       <div class="toggles">
         <label><input type="checkbox" id="night" checked /> Lampadaires allumés</label>
