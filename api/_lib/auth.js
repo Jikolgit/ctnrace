@@ -10,6 +10,9 @@ const sha256 = (text) => createHash('sha256').update(String(text)).digest();
 const sameHash = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 
 export function validCredentials(user, password) {
+  // Développement local uniquement : vite.config.js pose CTN_DEV_NO_AUTH=1 pour le serveur `npm run dev`.
+  // Sur Vercel la variable n'existe pas, donc la production garde la connexion et la vérification des identifiants.
+  if (process.env.CTN_DEV_NO_AUTH === '1') return true;
   const expectedUser = process.env.ADMIN_USER || DEFAULT_USER;
   const expectedPassword = process.env.ADMIN_PASSWORD
     ? sha256(process.env.ADMIN_PASSWORD)

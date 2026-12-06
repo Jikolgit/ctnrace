@@ -17,6 +17,7 @@ import {
   makeDecorObject,
   loadCircuitDecor,
 } from './circuitDecor.js';
+import { loadCircuitCinematics, sampleCircuitCinematic, circuitCinematicTake } from './circuitCinematicData.js';
 import { toToon, addOutline } from './toon.js';
 import { buildGraph, createNetworkTrack, UTURN } from './network.js';
 import { createDeliveryCity } from './deliveryCity.js';
@@ -363,6 +364,11 @@ scene.background = new THREE.Color(0x87ceeb); // en jeu : couleur selon l'heure 
 // surgissent dans le brouillard au lieu d'apparaître d'un coup. Distances depuis la caméra.
 const FOG_NEAR = 30;
 const FOG_FAR = 85;
+// En Défi, aucun brouillard : les bornes sont placées au-delà de la portée de la caméra (far = 200)
+// plutôt que de supprimer scene.fog (applySkyColor continue d'utiliser sa couleur pour le ciel,
+// et les matériaux ne sont pas recompilés). Valeurs modestes pour rester fiables sur mobile.
+const NO_FOG_NEAR = 1000;
+const NO_FOG_FAR = 1001;
 scene.fog = new THREE.Fog(scene.background, FOG_NEAR, FOG_FAR);
 
 // Caméra
@@ -457,7 +463,185 @@ const introCameraTarget = new THREE.Vector3();
 const introCameraFrom = new THREE.Vector3();
 const introLookFrom = new THREE.Vector3();
 
+// Cinématique enregistrée dans l'éditeur /circuits (section « Cinématique ») : elle remplace l'introduction
+// latérale quand une prise existe pour le circuit choisi. Les points sont enregistrés dans le repère du circuit ;
+// en course, le groupe world est tourné/déplacé pour amener la moto à l'origine : on leur applique la même
+// transformation via circuitWorld.localToWorld. À la fin, retour en douceur derrière la moto.
+const CINEMATIC_FADE_OUT = 0.8; // s
+const CINEMATIC_FAR = 5000; // m : l'éditeur cadre le circuit de loin, la caméra de jeu s'arrête à 200 m
+const CINEMATIC_TRANSITION_STORAGE_KEY = 'ctnrace-cinematic-transition-duration';
+const cinematicOverlay = document.createElement('div');
+cinematicOverlay.setAttribute('aria-hidden', 'true');
+Object.assign(cinematicOverlay.style, {
+  position: 'fixed',
+  inset: '0',
+  zIndex: '100',
+  background: '#000',
+  opacity: '0',
+  pointerEvents: 'none',
+});
+document.body.append(cinematicOverlay);
+
+function cinematicTransitionDuration() {
+  try {
+    const stored = localStorage.getItem(CINEMATIC_TRANSITION_STORAGE_KEY);
+    if (stored !== null) {
+      const value = Number(stored);
+      if (Number.isFinite(value)) return THREE.MathUtils.clamp(value, 0, 3);
+    }
+  } catch {
+    // Valeur par défaut si le stockage est indisponible.
+  }
+  return 0.5;
+}
+
+function setCinematicOverlay(opacity) {
+  cinematicOverlay.style.opacity = String(THREE.MathUtils.clamp(opacity, 0, 1));
+}
+
+let circuitCinematic = null; // { take, time, fade, fading, revealing, revealTime, transition, far }
+const cinematicPosition = new THREE.Vector3();
+const cinematicTarget = new THREE.Vector3();
+const cinematicEndPosition = new THREE.Vector3();
+const cinematicEndTarget = new THREE.Vector3();
+const cinematicChasePosition = new THREE.Vector3();
+const cinematicChaseTarget = new THREE.Vector3();
+
+function introCameraActive() {
+  return introCameraTime > 0 || circuitCinematic !== null;
+}
+
+function stopCircuitCinematic() {
+  if (!circuitCinematic) return;
+  camera.far = circuitCinematic.far;
+  camera.updateProjectionMatrix();
+  circuitCinematic = null;
+  setCinematicOverlay(0);
+  document.body.classList.remove('intro-camera');
+}
+
+function startCircuitCinematic(take) {
+  stopCircuitCinematic();
+  circuitCinematic = {
+    take,
+    time: 0,
+    fade: 0,
+    fading: false,
+    revealing: false,
+    revealTime: 0,
+    transition: cinematicTransitionDuration(),
+    far: camera.far,
+  };
+  document.body.classList.add('intro-camera');
+  introCameraTime = 0;
+  setCinematicOverlay(1);
+  camera.far = CINEMATIC_FAR;
+  camera.updateProjectionMatrix();
+  world.updateMatrixWorld(true); // placeWorld vient d'être appelé : la transformation du circuit est à jour
+  const sample = sampleCircuitCinematic(take, 0);
+  if (sample) {
+    cinematicPosition.fromArray(sample.position);
+    circuitWorld.localToWorld(cinematicPosition);
+    cinematicTarget.fromArray(sample.target);
+    circuitWorld.localToWorld(cinematicTarget);
+    camera.position.copy(cinematicPosition);
+    cameraLookAt.copy(cinematicTarget);
+    camera.lookAt(cameraLookAt);
+  }
+  cameraHeading = playerHeading;
+}
+
+function cinematicOverlayOpacity(playback) {
+  const transition = playback.transition;
+  if (transition <= 0) return 0;
+  const segments = playback.take.segments?.length
+    ? playback.take.segments
+    : [{ start: 0, end: playback.take.duration }];
+  const time = playback.time;
+  for (const segment of segments) {
+    if (time < segment.start) return 1; // noir entre deux cinématiques
+    if (time <= segment.end) {
+      const duration = Math.min(transition, (segment.end - segment.start) / 2);
+      if (duration <= 0) return 0;
+      let opacity = 0;
+      if (time < segment.start + duration) {
+        opacity = 1 - (time - segment.start) / duration;
+      }
+      if (time > segment.end - duration) {
+        opacity = Math.max(opacity, (time - (segment.end - duration)) / duration);
+      }
+      return opacity;
+    }
+  }
+  return 1;
+}
+
+function updateCircuitCinematic(delta) {
+  const playback = circuitCinematic;
+  if (!playback) return;
+  if (playback.revealing) {
+    if (!paused) playback.revealTime += delta;
+    placeChaseCamera(delta);
+    cinematicChasePosition.copy(camera.position);
+    cinematicChaseTarget.copy(cameraLookAt);
+    setCinematicOverlay(
+      playback.transition > 0 ? 1 - playback.revealTime / playback.transition : 0
+    );
+    if (playback.revealTime >= playback.transition) {
+      cameraHeading = playerHeading;
+      const follow = camera.aspect < 1 ? CAMERA_FOLLOW_PORTRAIT : CAMERA_FOLLOW;
+      cameraAngle = Math.asin(THREE.MathUtils.clamp(player.position.x * follow, -CAMERA_RADIUS, CAMERA_RADIUS) / CAMERA_RADIUS);
+      stopCircuitCinematic();
+    }
+    return;
+  }
+  if (!paused) playback.time += delta;
+  if (playback.time < playback.take.duration) {
+    const sample = sampleCircuitCinematic(playback.take, playback.time);
+    if (!sample) {
+      stopCircuitCinematic();
+      return;
+    }
+    cinematicPosition.fromArray(sample.position);
+    circuitWorld.localToWorld(cinematicPosition);
+    cinematicTarget.fromArray(sample.target);
+    circuitWorld.localToWorld(cinematicTarget);
+    camera.position.copy(cinematicPosition);
+    cameraLookAt.copy(cinematicTarget);
+    camera.lookAt(cameraLookAt);
+    setCinematicOverlay(cinematicOverlayOpacity(playback));
+    return;
+  }
+  // Dernière image atteinte : on rejoint la caméra de poursuite en fondu, sans coupure.
+  if (!playback.fading) {
+    playback.fading = true;
+    playback.fade = 0;
+    cinematicEndPosition.copy(camera.position);
+    cinematicEndTarget.copy(cameraLookAt);
+  }
+  if (!paused) playback.fade += delta;
+  placeChaseCamera(delta);
+  cinematicChasePosition.copy(camera.position);
+  cinematicChaseTarget.copy(cameraLookAt);
+  const blend = THREE.MathUtils.smoothstep(playback.fade, 0, CINEMATIC_FADE_OUT);
+  camera.position.lerpVectors(cinematicEndPosition, cinematicChasePosition, blend);
+  cameraLookAt.lerpVectors(cinematicEndTarget, cinematicChaseTarget, blend);
+  camera.lookAt(cameraLookAt);
+  if (playback.fade >= CINEMATIC_FADE_OUT) {
+    cameraHeading = playerHeading;
+    const follow = camera.aspect < 1 ? CAMERA_FOLLOW_PORTRAIT : CAMERA_FOLLOW;
+    cameraAngle = Math.asin(THREE.MathUtils.clamp(player.position.x * follow, -CAMERA_RADIUS, CAMERA_RADIUS) / CAMERA_RADIUS);
+    playback.revealing = true;
+    playback.revealTime = 0;
+    setCinematicOverlay(1);
+  }
+}
+
 function updateCamera(delta) {
+  if (circuitCinematic) {
+    updateCircuitCinematic(delta);
+    return;
+  }
   if (HELICOPTER_VIEW) {
     heliX = THREE.MathUtils.damp(heliX, player.position.x * HELI_FOLLOW, 6, delta);
     camera.position.set(heliX + heliCamera.x, heliCamera.y, heliCamera.z);
@@ -592,13 +776,20 @@ function placeCircuitDecorIfReady() {
   for (const item of savedCircuitDecor) {
     if (item.circuit !== 'circuit_1') continue; // seul Circuit 1 a son tracé 3D pour l'instant
     const template = decorTemplates.get(item.id);
-    if (template) circuitDecorGroup.add(makeDecorObject(template, item.x, item.z, item.rotation ?? 0));
+    if (template) circuitDecorGroup.add(makeDecorObject(template, item.x, item.z, item.rotation ?? 0, item.scale ?? 1));
   }
 }
 // Chargement en arrière-plan : sur Vercel, un démarrage à froid de la fonction peut prendre plus d'une seconde.
 loadCircuitDecor().then((items) => {
   savedCircuitDecor = items;
   placeCircuitDecorIfReady();
+});
+
+// Cinématiques de départ : chargées en arrière-plan, comme le décor. Sans prise pour le circuit courant, le jeu
+// garde l'introduction latérale existante.
+let savedCircuitCinematics = {};
+loadCircuitCinematics().then((cinematics) => {
+  savedCircuitCinematics = cinematics;
 });
 
 const START_S = circuitTrack.start; // position initiale de la moto sur la grille
@@ -812,6 +1003,10 @@ motoAtlas.anisotropy = maxAnisotropy;
 const atlasMaterial = applyWorldBend(
   new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.65, metalness: 0 })
 );
+// Bâtiments du circuit : UV sur all_moto_txt, même déformation que la ville pendant la course.
+const motoDecorMaterial = applyWorldBend(
+  new THREE.MeshStandardMaterial({ map: motoAtlas, roughness: 0.65, metalness: 0 })
+);
 const toonAtlasMaterial = toToon(new THREE.MeshStandardMaterial({ map: atlas })); // Baraj
 const toonMotoMaterial = toToon(new THREE.MeshStandardMaterial({ map: motoAtlas })); // moto_1/2/3, tricycle_1
 const toonCharacterMaterial = toToon(new THREE.MeshStandardMaterial({ map: characterAtlas })); // new_character
@@ -941,8 +1136,9 @@ new GLTFLoader().load(
     }
 
     // Décor du circuit Défi, édité dans /circuits : gabarits issus du GLB, retirés du joueur.
-    const decorMaterialsForGame = decorMaterials(atlas);
+    const decorMaterialsForGame = decorMaterials(atlas, motoAtlas);
     decorMaterialsForGame.atlas = atlasMaterial; // même matériau que la ville (avec world bend)
+    decorMaterialsForGame.moto = motoDecorMaterial; // all_moto_txt, avec world bend
     for (const entry of DECOR_ITEMS) {
       const source = entry.node === 'StationEssence' ? station?.clone(true) : moto.getObjectByName(entry.node);
       if (!source) continue;
@@ -1109,6 +1305,8 @@ function endGame(reason = '') {
 }
 
 function restart() {
+  stopCircuitCinematic();
+  introCameraTime = 0;
   document.body.classList.remove('intro-camera');
   stopEngineAudio(true);
   setBrakeLight(false);
@@ -1175,7 +1373,10 @@ function restart() {
   restartButton.blur();
 }
 
-restartButton.addEventListener('click', restart);
+restartButton.addEventListener('click', () => {
+  restart();
+  playCircuitCinematicIfAny();
+});
 
 // Menu principal : affiché au lancement, depuis l'écran Game Over et depuis le panneau Pause. La scène reste figée derrière.
 // Modes : 'challenge' (Défis : roule sans fin) ; 'delivery' (Livraison : réseau de rues fixe).
@@ -1273,6 +1474,15 @@ function placeMenuCamera(delta) {
   else camera.setViewOffset(w, h, (0.5 - MENU_SIDE_LANDSCAPE / 2) * w, 0, w, h);
 }
 
+// Lance toutes les cinématiques enregistrées pour le circuit choisi, dans leur ordre d'affichage.
+function playCircuitCinematicIfAny() {
+  if (gameMode !== 'challenge') return false;
+  const take = circuitCinematicTake(savedCircuitCinematics, selectedCircuit.id);
+  if (!take) return false;
+  startCircuitCinematic(take);
+  return true;
+}
+
 function startGame(mode) {
   stopMenuMusic();
   document.body.classList.remove('intro-camera');
@@ -1286,8 +1496,9 @@ function startGame(mode) {
   player.visible = true; // cachée pendant le survol du menu
   camera.clearViewOffset();
   ground?.position.set(0, -0.03, 0); // de retour sous la moto
-  scene.fog.near = FOG_NEAR;
-  scene.fog.far = FOG_FAR;
+  // Le brouillard reste en Livraison ; en Défi la piste est visible sans brume.
+  scene.fog.near = delivery ? FOG_NEAR : NO_FOG_NEAR;
+  scene.fog.far = delivery ? FOG_FAR : NO_FOG_FAR;
   applySkyColor(cotonouHours()); // ciel et brouillard selon l'heure de Cotonou
   activeTrack = delivery ? network : circuitTrack;
   challengeWorld.visible = false; // ville aléatoire : plus utilisée en course
@@ -1300,8 +1511,9 @@ function startGame(mode) {
   inMenu = false;
   if (mode === 'challenge') {
     updateChronometer(); // le bandeau du haut affiche le chrono, plus l'heure
-    introCameraTime = INTRO_CAMERA_DURATION; // vue latérale de la piste pendant 4 s après GO
-    document.body.classList.add('intro-camera'); // commandes masquées et moto bloquée jusqu'au retour caméra
+    // En Défi, la caméra reste directement en vue de poursuite au démarrage.
+    // La première cinématique enregistrée est jouée avant le départ.
+    playCircuitCinematicIfAny();
   }
   document.body.classList.remove('in-menu', 'in-missions', 'in-circuits');
   updateStopButton(); // TURBO en Défi (toutes motos), STOP sinon
@@ -1610,6 +1822,7 @@ window.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault(); // le bouton recevrait aussi la touche : une seule relance
       restart();
+      playCircuitCinematicIfAny();
     }
     return;
   }
@@ -1620,7 +1833,7 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (paused) return;
-  if (introCameraTime > 0) return; // pendant le travelling, la moto reste immobile (Pause reste accessible)
+  if (introCameraActive()) return; // pendant le travelling, la moto reste immobile (Pause reste accessible)
 
   // M : change de moto (le pilote prend la pose propre à chaque moto)
   if ((event.key === 'm' || event.key === 'M') && selectBike) {
@@ -1664,7 +1877,7 @@ window.addEventListener('blur', () => {
 let stopHeld = false;
 
 function startStopAction() {
-  if (paused || gameOver || inMenu || introCameraTime > 0 || !started) return;
+  if (paused || gameOver || inMenu || introCameraActive() || !started) return;
   stopHeld = true;
 }
 function releaseStop() {
@@ -1694,7 +1907,7 @@ function canParkedUturn() {
 // Demi-tour depuis le trottoir : la moto fait demi-tour vers l'intérieur de la rue et repart dans le couloir
 // du même côté (couloir de droite du nouveau sens si elle était garée à droite)
 function parkedUturn() {
-  if (paused || gameOver || inMenu || introCameraTime > 0 || !canParkedUturn()) return;
+  if (paused || gameOver || inMenu || introCameraActive() || !canParkedUturn()) return;
   if (!activeTrack.uturnHere(playerS, parkedSide)) return;
   started = true;
   startEngineAudio();
@@ -1718,7 +1931,7 @@ function canTurn(leg, dir) {
 
 // Appui sur gauche / droite / bas (clavier et boutons tactiles)
 function pressDirection(dir) {
-  if (paused || gameOver || inMenu || introCameraTime > 0) return;
+  if (paused || gameOver || inMenu || introCameraActive()) return;
   // Sur le trottoir : départ (gauche / droite) ou demi-tour (bas), tout de suite
   if (!started) {
     if (dir === UTURN) parkedUturn();
@@ -1802,7 +2015,7 @@ const TOUCH_ACTIONS = {
   down: () => pressDirection(UTURN),
   brake: startStopAction,
   'look-back': () => {
-    if (!paused && introCameraTime === 0) lookingBack = true;
+    if (!paused && !introCameraActive()) lookingBack = true;
   },
 };
 for (const [id, action] of Object.entries(TOUCH_ACTIONS)) {
@@ -2574,8 +2787,18 @@ if (import.meta.env.DEV) {
   // Aide au réglage du décor des circuits : permet de vérifier que la map sauvegardée est bien rejouée.
   window.__gameDebug = () => ({
     mode: gameMode,
+    cinematic: circuitCinematic
+      ? {
+          time: Math.round(circuitCinematic.time * 100) / 100,
+          duration: circuitCinematic.take.duration,
+          fading: circuitCinematic.fading,
+          camera: camera.position.toArray().map((value) => Math.round(value)),
+        }
+      : null,
+    cinematics: Object.keys(savedCircuitCinematics),
     decor: circuitDecorGroup.children.map((object) => ({
       position: object.position.toArray(),
+      scale: object.scale.x,
       visible: circuitWorld.visible,
     })),
   });

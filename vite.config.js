@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { defineConfig } from 'vite';
 import { cleanSettings } from './src/gameSettings.js';
 import { cleanCircuitDecor } from './src/circuitDecorData.js';
+import { cleanCircuitCinematics } from './src/circuitCinematicData.js';
 import { validCredentials } from './api/_lib/auth.js';
 
 // Quatre pages : le jeu (index.html), l'interface admin (admin/index.html, servie à /admin, voir vercel.json), le
@@ -54,9 +55,13 @@ function readDevSettings() {
 
 function readDevCircuit() {
   try {
-    return cleanCircuitDecor(JSON.parse(readFileSync(DEV_CIRCUIT, 'utf8')).items);
+    const raw = JSON.parse(readFileSync(DEV_CIRCUIT, 'utf8'));
+    return {
+      items: cleanCircuitDecor(raw?.items),
+      cinematics: cleanCircuitCinematics(raw?.cinematics),
+    };
   } catch {
-    return [];
+    return { items: [], cinematics: {} };
   }
 }
 
@@ -74,7 +79,7 @@ function devApi() {
     }
     if (pathname === '/api/circuit' && req.method === 'GET') {
       res.statusCode = 200;
-      res.end(JSON.stringify({ items: readDevCircuit() }));
+      res.end(JSON.stringify(readDevCircuit()));
       return;
     }
     if (req.method !== 'POST') {
@@ -99,10 +104,12 @@ function devApi() {
         return;
       }
       if (pathname === '/api/circuit') {
-        const items = cleanCircuitDecor(body.items);
-        writeFileSync(DEV_CIRCUIT, JSON.stringify({ items }, null, 2));
+        const saved = readDevCircuit();
+        if ('items' in body) saved.items = cleanCircuitDecor(body.items);
+        if ('cinematics' in body) saved.cinematics = cleanCircuitCinematics(body.cinematics);
+        writeFileSync(DEV_CIRCUIT, JSON.stringify(saved, null, 2));
         res.statusCode = 200;
-        res.end(JSON.stringify({ saved: true, items }));
+        res.end(JSON.stringify({ saved: true, ...saved }));
         return;
       }
       if (body.settings) {
@@ -127,17 +134,22 @@ function devApi() {
   };
 }
 
-export default defineConfig({
-  plugins: [devApi(), prettyUrls()],
-  build: {
-    rollupOptions: {
-      input: {
-        main: resolve(import.meta.dirname, 'index.html'),
-        admin: resolve(import.meta.dirname, 'admin/index.html'),
-        modeles: resolve(import.meta.dirname, 'modeles/index.html'),
-        circuits: resolve(import.meta.dirname, 'circuits/index.html'),
-        circuitEditor: resolve(import.meta.dirname, 'circuits/editor.html'),
+export default defineConfig(({ command, isPreview }) => {
+  // Authentification de l'admin désactivée en développement local (jamais en production Vercel) : on arrive
+  // directement sur /admin et les sauvegardes locales passent sans identifiants.
+  if (command === 'serve' && !isPreview) process.env.CTN_DEV_NO_AUTH = '1';
+  return {
+    plugins: [devApi(), prettyUrls()],
+    build: {
+      rollupOptions: {
+        input: {
+          main: resolve(import.meta.dirname, 'index.html'),
+          admin: resolve(import.meta.dirname, 'admin/index.html'),
+          modeles: resolve(import.meta.dirname, 'modeles/index.html'),
+          circuits: resolve(import.meta.dirname, 'circuits/index.html'),
+          circuitEditor: resolve(import.meta.dirname, 'circuits/editor.html'),
+        },
       },
     },
-  },
+  };
 });

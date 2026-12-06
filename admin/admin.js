@@ -175,6 +175,14 @@ loginForm.addEventListener('submit', async (event) => {
   }
 });
 
+// Développement local : le serveur Vite désactive la vérification des identifiants (voir vite.config.js), donc on
+// entre directement dans l'admin sans formulaire. Le build de production garde la connexion et son contrôle.
+if (import.meta.env.DEV) {
+  loginForm.elements.user.value = 'dev';
+  loginForm.elements.password.value = 'dev';
+  loginForm.requestSubmit();
+}
+
 // Enregistre tous les réglages (formulaire + missions) pour tous les joueurs ; lève une erreur en cas d'échec
 async function save() {
   show('Enregistrement…');

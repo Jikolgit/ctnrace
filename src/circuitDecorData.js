@@ -3,6 +3,17 @@
 export const DECOR_ITEMS = [
   { id: 'chateau', label: "Château d'eau Vedoko", node: 'ChateauEau_Vedoko', style: 'plain' },
   { id: 'station', label: 'Station Essence', node: 'StationEssence', style: 'atlas' },
+  // Bâtiments du GLB, sans matériau : leurs UV pointent vers l'atlas all_moto_txt (style « moto »).
+  { id: 'building_1', label: 'Bâtiment 1', node: 'building_1', style: 'moto' },
+  { id: 'building_2', label: 'Bâtiment 2', node: 'building_2', style: 'moto' },
+  { id: 'building_3', label: 'Bâtiment 3', node: 'building_3', style: 'moto' },
+  { id: 'building_4', label: 'Bâtiment 4', node: 'building_4', style: 'moto' },
+  { id: 'building_5', label: 'Bâtiment 5', node: 'building_5', style: 'moto' },
+  // Arbres du GLB.
+  { id: 'tree_1', label: 'Arbre 1', node: 'tree_1', style: 'moto' },
+  { id: 'tree_2', label: 'Arbre 2', node: 'tree_2', style: 'moto' },
+  // Enseigne Amazon, sans matériau dans le GLB : UV de l'atlas all_moto_txt.
+  { id: 'amazon', label: 'Amazon', node: 'Amazon', style: 'moto' },
 ];
 
 const IDS = new Set(DECOR_ITEMS.map((item) => item.id));
@@ -11,6 +22,8 @@ const CACHE_KEY = 'ctnrace-circuit-decor';
 // être écrasés par la map du serveur au rechargement (sans cela, les objets disparaissaient après "Sauvegarder").
 const MAX_ITEMS = 200;
 const COORD_LIMIT = 1000;
+export const DECOR_MIN_SCALE = 0.2; // taille relative de l'objet (1 = taille du GLB)
+export const DECOR_MAX_SCALE = 5;
 const LOAD_TIMEOUT = 4000; // ms : la fonction Vercel peut démarrer à froid (le jeu n'attend pas ce chargement)
 
 // Seuls les objets connus, dans la limite du terrain, avec des nombres finis : rien ne peut casser la scène.
@@ -26,7 +39,17 @@ export function cleanCircuitDecor(input) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
     const round = (value) => Math.round(Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, value)) * 100) / 100;
     const rotation = Number(item.rotation ?? 0);
-    result.push({ circuit: item.circuit, id: item.id, x: round(x), z: round(z), rotation: Number.isFinite(rotation) ? Math.round(rotation * 100) / 100 : 0 });
+    const scale = Number(item.scale ?? 1);
+    result.push({
+      circuit: item.circuit,
+      id: item.id,
+      x: round(x),
+      z: round(z),
+      rotation: Number.isFinite(rotation) ? Math.round(rotation * 100) / 100 : 0,
+      scale: Number.isFinite(scale)
+        ? Math.round(Math.max(DECOR_MIN_SCALE, Math.min(DECOR_MAX_SCALE, scale)) * 100) / 100
+        : 1,
+    });
   }
   return result;
 }
