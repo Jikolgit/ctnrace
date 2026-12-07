@@ -1096,10 +1096,10 @@ const BIKES = {
   },
 };
 const DEFAULT_BIKE = 'bike_1';
-// En Défi, toutes les motos ont le même turbo à 80 km/h : le cadran doit suivre la même échelle.
+// En Défi, toutes les motos ont une vitesse normale de 80 km/h et un turbo à 140 km/h.
 // En Livraison, seule bike_1 gardait historiquement un cadran 80 km/h.
 function speedometerLimitFor(mode, name) {
-  return mode === 'challenge' || name === 'bike_1' ? 80 : 60;
+  return mode === 'challenge' ? 140 : name === 'bike_1' ? 80 : 60;
 }
 // Écran « Moto » du menu : nom affiché et description de chaque moto
 const BIKE_CARDS = [
@@ -1337,7 +1337,7 @@ function restart() {
   speed = 0;
   raceTime = 0; // chrono du Défi remis à zéro avant chaque départ
   if (gameMode === 'challenge') updateChronometer();
-  speedLimit = SPEED; // le turbo revient à 12 m/s à chaque nouvelle course
+  speedLimit = SPEED; // vitesse normale de 80 km/h au départ de chaque course
   releaseStop();
   setFuel(FUEL_MAX);
   if (gameMode === 'delivery') {
@@ -1871,7 +1871,7 @@ window.addEventListener('blur', () => {
 });
 
 // Espace / bouton tactile STOP maintenu. En Défi (toutes motos), il devient un accélérateur (turbo) :
-// le plafond de vitesse monte à 80 km/h (22,22 m/s) en 5 s puis revient à 12 m/s au relâchement. Ailleurs, c'est le
+// le plafond de vitesse monte de 80 à 140 km/h en 5 s puis revient à 80 km/h au relâchement. Ailleurs, c'est le
 // frein habituel (arrêt progressif en BRAKE_DISTANCE m, reprise automatique au relâchement).
 // `braking` et `boosting` sont calculés à chaque image dans animate().
 let stopHeld = false;
@@ -2047,9 +2047,9 @@ window.addEventListener('resize', () => {
 });
 
 // Progression
-const SPEED = 12; // vitesse max normale (m/s)
-const BOOST_SPEED = 80 / 3.6; // vitesse max du turbo en Défi : 80 km/h (22,22 m/s), toutes motos
-const BOOST_RAMP = (BOOST_SPEED - SPEED) / 5; // ~2,04 m/s² : 80 km/h atteint en 5 s, retour en 5 s
+const SPEED = 80 / 3.6; // vitesse normale en Défi : 80 km/h (22,22 m/s)
+const BOOST_SPEED = 140 / 3.6; // vitesse max du turbo en Défi : 140 km/h (38,89 m/s), toutes motos
+const BOOST_RAMP = (BOOST_SPEED - SPEED) / 5; // ~3,33 m/s² : 140 km/h atteint en 5 s, retour en 5 s
 let speedLimit = SPEED; // plafond courant : 12 → 22,22 pendant le turbo, puis 12
 let speed = 0; // vitesse actuelle : 0 à l'arrêt au départ, speedLimit en roulant
 let started = false; // la moto roule (false : garée sur un trottoir, au départ ou pour une livraison)
@@ -2340,7 +2340,7 @@ function animate(timestamp) {
     }
     const delivery = gameMode === 'delivery';
 
-    // Défi (toutes motos) : Espace / STOP devient un accélérateur. Le plafond monte de 12 à 22,22 m/s (80 km/h) en 5 s,
+    // Défi (toutes motos) : Espace / STOP devient un accélérateur. Le plafond monte de 22,22 à 38,89 m/s (80 à 140 km/h) en 5 s,
     // puis revient à 12 progressivement au relâchement. En Livraison, le même appui reste le frein.
     const turbo = gameMode === 'challenge';
     const boosting = turbo && stopHeld;
@@ -2408,13 +2408,13 @@ function animate(timestamp) {
       // Démarrage, reprise après un freinage (touche relâchée) ou montée vers le plafond du turbo
       speed = Math.min(speedLimit, speed + ACCELERATION * delta);
     } else if (started && speed > speedLimit) {
-      // Turbo relâché : la vitesse redescend vers 12 m/s au rythme du plafond
+      // Turbo relâché : la vitesse redescend vers 22,22 m/s (80 km/h) au rythme du plafond
       speed = Math.max(speedLimit, speed - BOOST_RAMP * delta);
     }
     // Feu stop : allumé pendant les freinages
     setBrakeLight((started && braking) || deliveryState === 'braking' || (delivery && fuel <= 0 && speed > 0));
     updateSpeedometer(speed * 3.6); // m/s → km/h
-    // Les traînées suivent la vitesse réelle : faibles au début de l'accélération, pleines à 80 km/h,
+    // Les traînées suivent la vitesse réelle : faibles au début de l'accélération, pleines à 140 km/h,
     // puis elles s'estompent avec la vitesse quand on relâche Espace / TURBO.
     speedEffect = turbo
       ? THREE.MathUtils.clamp((speed - SPEED) / (BOOST_SPEED - SPEED), 0, 1)
