@@ -3,6 +3,11 @@
 Idées proposées par l'utilisateur, notées au fil des conversations. Elles ne sont pas encore implémentées,
 sauf mention contraire (« ✅ fait »).
 
+## Éléments de décor 3D à modéliser
+
+- **Murs en tôle** : éléments de clôture et de séparation constitués de tôles métalliques, pour les décors des circuits.
+- **Murs en pierre** : murs en pierres ou en maçonnerie, pour varier les clôtures et enrichir les environnements urbains.
+
 ## Idées
 
 ### Location de motos
