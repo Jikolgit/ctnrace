@@ -506,6 +506,12 @@
         cursor: pointer;
         touch-action: manipulation;
       }
+      .object-toolbar #rotate-45-left,
+      .object-toolbar #rotate-45-right {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
       .object-toolbar #remove-decor {
         margin-left: auto;
         background: #a92f2f;
@@ -588,6 +594,8 @@
           <div id="object-toolbar" class="object-toolbar" hidden aria-label="Actions sur l'objet sélectionné">
             <button type="button" id="rotate-left" aria-label="Tourner vers la gauche" title="Rotation gauche">↶</button>
             <button type="button" id="rotate-right" aria-label="Tourner vers la droite" title="Rotation droite">↷</button>
+            <button type="button" id="rotate-45-left" aria-label="Tourner de 45° vers la gauche" title="Rotation −45°">↺45°</button>
+            <button type="button" id="rotate-45-right" aria-label="Tourner de 45° vers la droite" title="Rotation +45°">45°↻</button>
             <button type="button" id="scale-up" aria-label="Agrandir l'objet" title="Agrandir">+</button>
             <button type="button" id="scale-down" aria-label="Réduire l'objet" title="Réduire">&minus;</button>
             <button type="button" id="remove-decor" aria-label="Retirer l'objet sélectionné" title="Retirer">×</button>

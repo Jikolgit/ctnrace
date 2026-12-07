@@ -45,6 +45,8 @@ const removeButton = document.getElementById('remove-decor');
 const objectToolbar = document.getElementById('object-toolbar');
 const rotateLeftButton = document.getElementById('rotate-left');
 const rotateRightButton = document.getElementById('rotate-right');
+const rotate45LeftButton = document.getElementById('rotate-45-left');
+const rotate45RightButton = document.getElementById('rotate-45-right');
 const scaleUpButton = document.getElementById('scale-up');
 const scaleDownButton = document.getElementById('scale-down');
 const cinematicToggle = document.getElementById('cinematic-toggle');
@@ -95,7 +97,10 @@ function renderTransitionDuration() {
 
 function updateLookAtDisplay() {
   lookAtDisplay.textContent = `lookAt : ${controls.target.x.toFixed(1)}, ${controls.target.y.toFixed(1)}, ${controls.target.z.toFixed(1)}`;
-  lookAtMarker?.position.copy(controls.target);
+  if (!lookAtMarker) return;
+  lookAtMarker.position.copy(controls.target);
+  // Repère d'édition uniquement : jamais dans les vidéos ni les vignettes des cinématiques.
+  lookAtMarker.visible = !cinematicRecording && !cinematicPlaying && !videoPlayback && pendingThumbnails.length === 0;
 }
 
 transitionDurationInput.addEventListener('input', () => {
@@ -326,6 +331,19 @@ for (const [button, direction] of [[rotateLeftButton, -1], [rotateRightButton, 1
 window.addEventListener('pointerup', stopRotation);
 window.addEventListener('blur', stopRotation);
 
+// Rotation par pas de 45° : un clic tourne l'objet sélectionné d'un huitième de tour.
+const ROTATION_STEP = Math.PI / 4;
+const FULL_TURN = Math.PI * 2;
+function rotateSelectedBy(angle) {
+  if (!selected) return;
+  selected.group.rotation.y = (selected.group.rotation.y + angle + FULL_TURN) % FULL_TURN;
+  selectionBox.setFromObject(selected.group);
+  syncItems();
+}
+for (const [button, direction] of [[rotate45LeftButton, -1], [rotate45RightButton, 1]]) {
+  button.addEventListener('click', () => rotateSelectedBy(direction * ROTATION_STEP));
+}
+
 // Taille de l'objet : + agrandit, − réduit tant que le bouton est maintenu (comme la rotation).
 // La taille est multipliée par SCALE_SPEED à chaque seconde d'appui, dans les limites de la sauvegarde.
 let scaleDirection = 0;
@@ -464,7 +482,7 @@ const CINEMATIC_MIN_DURATION = 0.2; // s
 const CINEMATIC_MAX_DURATION = 60; // s
 const CINEMATIC_VIDEO_BITS = 2_500_000; // 2,5 Mb/s : largement suffisant pour l'aperçu, et léger dans IndexedDB
 const CINEMATIC_PAN_SPEED = 18; // m/s pendant le maintien d'un bouton gauche/droite
-const CINEMATIC_ROTATION_SPEED = 0.8; // rad/s pendant le maintien d'un bouton de rotation
+const CINEMATIC_ROTATION_SPEED = 0.4; // rad/s pendant le maintien d'un bouton de rotation
 const CINEMATIC_VIDEO_TYPES = [
   'video/mp4;codecs=avc1.42E01E',
   'video/mp4',
@@ -710,6 +728,7 @@ function beginCinematicHold(event) {
     actionDirection: 0,
   };
   addCinematicFrame(cinematicRecording, 0);
+  if (lookAtMarker) lookAtMarker.visible = false; // masqué avant la première image capturée
   startMediaCapture();
   document.body.classList.add('cinematic-recording');
   timer.hidden = false;
@@ -1354,6 +1373,7 @@ if (import.meta.env.DEV) {
       rotation: Math.round(object.group.rotation.y * 100) / 100,
     })),
     selected: selected?.id ?? null,
+    lookAtVisible: Boolean(lookAtMarker?.visible),
     cinematic: (() => {
       const sequences = currentSequences();
       const frames = sequences.reduce(

@@ -9,6 +9,10 @@ export const DECOR_ITEMS = [
   { id: 'building_3', label: 'Bâtiment 3', node: 'building_3', style: 'moto' },
   { id: 'building_4', label: 'Bâtiment 4', node: 'building_4', style: 'moto' },
   { id: 'building_5', label: 'Bâtiment 5', node: 'building_5', style: 'moto' },
+  { id: 'building_6', label: 'Bâtiment 6', node: 'building_6', style: 'moto' },
+  // Murs du GLB, sans matériau : UV de l'atlas all_moto_txt (style « moto »).
+  { id: 'wall_1', label: 'Mur 1', node: 'wall_1', style: 'moto' },
+  { id: 'wall_2', label: 'Mur 2', node: 'wall_2', style: 'moto' },
   // Arbres du GLB.
   { id: 'tree_1', label: 'Arbre 1', node: 'tree_1', style: 'moto' },
   { id: 'tree_2', label: 'Arbre 2', node: 'tree_2', style: 'moto' },
