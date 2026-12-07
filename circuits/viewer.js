@@ -62,6 +62,13 @@ const timer = document.getElementById('cinematic-timer');
 const videoWrap = document.getElementById('cinematic-video-wrap');
 const video = document.getElementById('cinematic-video');
 const videoCloseButton = document.getElementById('cinematic-video-close');
+const cameraControls = document.getElementById('cinematic-camera-controls');
+const panLeftButton = document.getElementById('cinematic-pan-left');
+const panRightButton = document.getElementById('cinematic-pan-right');
+const cinematicRotateLeftButton = document.getElementById('cinematic-rotate-left');
+const cinematicRotateRightButton = document.getElementById('cinematic-rotate-right');
+const lookAtDisplay = document.getElementById('cinematic-look-at');
+let lookAtMarker = null;
 const transitionDurationInput = document.getElementById('cinematic-transition-duration');
 const transitionDurationOutput = document.getElementById('cinematic-transition-value');
 
@@ -85,6 +92,12 @@ function renderTransitionDuration() {
   transitionDurationOutput.value = `${cinematicTransitionDuration.toFixed(1).replace('.', ',')} s`;
   transitionDurationOutput.textContent = transitionDurationOutput.value;
 }
+
+function updateLookAtDisplay() {
+  lookAtDisplay.textContent = `lookAt : ${controls.target.x.toFixed(1)}, ${controls.target.y.toFixed(1)}, ${controls.target.z.toFixed(1)}`;
+  lookAtMarker?.position.copy(controls.target);
+}
+
 transitionDurationInput.addEventListener('input', () => {
   cinematicTransitionDuration = THREE.MathUtils.clamp(Number(transitionDurationInput.value), 0, 3);
   renderTransitionDuration();
@@ -153,6 +166,12 @@ controls.autoRotate = false;
 controls.enableRotate = true; // rotation manuelle de la caméra à la souris/tactile
 controls.maxPolarAngle = Math.PI / 2 - 0.02; // la caméra reste au-dessus du sol
 controls.enablePan = true;
+lookAtMarker = new THREE.Mesh(
+  new THREE.SphereGeometry(1.4, 16, 10),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })
+);
+lookAtMarker.renderOrder = 20;
+scene.add(lookAtMarker);
 const VIEW_DIR = new THREE.Vector3(0.15, 1, 0.65).normalize(); // trois quarts au-dessus
 
 // --- Décor : templates du GLB, miniatures comme dans le garage des motos, et objets posés ---
@@ -384,12 +403,9 @@ function objectUnderPointer() {
 canvas.addEventListener(
   'pointerdown',
   (event) => {
-    // Capture de la cinématique : le clic gauche ou droit démarre l'enregistrement et reste géré par OrbitControls
-    // (on ne pose ni sélection ni déplacement de décor pendant ce temps).
-    if (cinematicArmed || cinematicRecording) {
-      if (beginCinematicHold(event)) return;
-      if (cinematicRecording) return;
-    }
+    // Pendant l'enregistrement, seuls les quatre boutons de caméra peuvent
+    // démarrer une prise : les clics sur la scène ne déclenchent plus rien.
+    if (cinematicArmed || cinematicRecording) return;
     if (cinematicPlaying || videoPlayback) return;
     if (event.button !== 0) return;
     setPointer(event);
@@ -447,6 +463,8 @@ const CINEMATIC_SAMPLE_INTERVAL = 0.05; // s (20 images/s, largement assez pour 
 const CINEMATIC_MIN_DURATION = 0.2; // s
 const CINEMATIC_MAX_DURATION = 60; // s
 const CINEMATIC_VIDEO_BITS = 2_500_000; // 2,5 Mb/s : largement suffisant pour l'aperçu, et léger dans IndexedDB
+const CINEMATIC_PAN_SPEED = 18; // m/s pendant le maintien d'un bouton gauche/droite
+const CINEMATIC_ROTATION_SPEED = 0.8; // rad/s pendant le maintien d'un bouton de rotation
 const CINEMATIC_VIDEO_TYPES = [
   'video/mp4;codecs=avc1.42E01E',
   'video/mp4',
@@ -468,6 +486,9 @@ let activeRecorder = null;
 let activeStream = null;
 let recorderBlobPromise = null;
 let sequenceCounter = 0;
+const cinematicPanRight = new THREE.Vector3();
+const cinematicRotationAxis = new THREE.Vector3(0, 1, 0);
+const cinematicRotationOffset = new THREE.Vector3();
 
 function currentSequences() {
   return currentCircuit ? (cinematics[currentCircuit]?.sequences ?? []) : [];
@@ -536,6 +557,7 @@ function updateCinematicUI() {
   recordButton.disabled = Boolean(cinematicPlaying) || Boolean(videoPlayback);
   recordButton.textContent = recording ? 'Enregistrement…' : cinematicArmed ? 'Annuler' : 'Enregistrer';
   recordButton.classList.toggle('active', recording || cinematicArmed);
+  cameraControls.hidden = !cinematicArmed && !recording;
   cinematicActions.hidden = !sequence || recording || cinematicArmed || Boolean(videoPlayback);
   playButton.disabled = !sequence || recording || cinematicArmed || Boolean(videoPlayback);
   downloadButton.disabled = !sequence || recording || cinematicArmed || Boolean(videoPlayback);
@@ -684,6 +706,8 @@ function beginCinematicHold(event) {
     circuit: currentCircuit,
     sequenceId: extending?.id ?? newSequenceId(),
     extending: Boolean(extending),
+    action: null,
+    actionDirection: 0,
   };
   addCinematicFrame(cinematicRecording, 0);
   startMediaCapture();
@@ -693,6 +717,22 @@ function beginCinematicHold(event) {
   cinematicStatus.textContent = extending ? 'Prolongement…' : 'Enregistrement…';
   updateCinematicUI();
   return true;
+}
+
+function beginCinematicButtonHold(event, direction, action) {
+  event.preventDefault();
+  if (!cinematicArmed || cinematicRecording || cinematicPlaying || videoPlayback) return;
+  if (!beginCinematicHold({ button: 0, pointerId: event.pointerId })) return;
+  cinematicRecording.action = action;
+  cinematicRecording.actionDirection = direction;
+}
+
+panLeftButton.addEventListener('pointerdown', (event) => beginCinematicButtonHold(event, -1, 'pan'));
+panRightButton.addEventListener('pointerdown', (event) => beginCinematicButtonHold(event, 1, 'pan'));
+cinematicRotateLeftButton.addEventListener('pointerdown', (event) => beginCinematicButtonHold(event, -1, 'rotate'));
+cinematicRotateRightButton.addEventListener('pointerdown', (event) => beginCinematicButtonHold(event, 1, 'rotate'));
+for (const button of [panLeftButton, panRightButton, cinematicRotateLeftButton, cinematicRotateRightButton]) {
+  button.addEventListener('contextmenu', (event) => event.preventDefault());
 }
 
 // Ajoute la prise à la séquence visée (nouvelle ou prolongée) et renvoie la séquence enregistrée.
@@ -1016,6 +1056,8 @@ videoCloseButton.addEventListener('click', () => {
 });
 
 recordButton.addEventListener('click', () => {
+  setDecorOpen(false);
+  setCinematicOpen(false);
   if (cinematicRecording) {
     void finishCinematicRecording();
     return;
@@ -1255,9 +1297,31 @@ renderer.setAnimationLoop((time) => {
     applyScale(selected.group.scale.x * Math.pow(SCALE_SPEED, scaleDirection * delta));
   }
   if (cinematicRecording) {
+    if (cinematicRecording.action === 'pan' && cinematicRecording.actionDirection) {
+      // Pan latéral : déplace la caméra et sa cible ensemble, sans tourner autour de la cible.
+      camera.updateMatrixWorld();
+      cinematicPanRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      cinematicPanRight.y = 0;
+      if (cinematicPanRight.lengthSq() > 0.0001) {
+        cinematicPanRight.normalize().multiplyScalar(
+          cinematicRecording.actionDirection * CINEMATIC_PAN_SPEED * delta
+        );
+        camera.position.add(cinematicPanRight);
+        controls.target.add(cinematicPanRight);
+      }
+    } else if (cinematicRecording.action === 'rotate' && cinematicRecording.actionDirection) {
+      cinematicRotationOffset.copy(camera.position).sub(controls.target);
+      cinematicRotationOffset.applyAxisAngle(
+        cinematicRotationAxis,
+        cinematicRecording.actionDirection * CINEMATIC_ROTATION_SPEED * delta
+      );
+      camera.position.copy(controls.target).add(cinematicRotationOffset);
+      camera.lookAt(controls.target);
+    }
     sampleCinematicFrame(time);
     timer.textContent = formatDuration(Math.max(0, (time - cinematicRecording.start) / 1000));
   }
+  updateLookAtDisplay();
   if (cinematicPlaying) {
     const elapsed = (time - cinematicPlaying.start) / 1000;
     if (elapsed >= cinematicPlaying.take.duration) {

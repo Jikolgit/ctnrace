@@ -100,6 +100,19 @@
       #status[hidden] {
         display: none;
       }
+      #editor-sections {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 20;
+        max-height: 100%;
+        overflow-y: auto;
+        pointer-events: none;
+      }
+      #editor-sections > section {
+        pointer-events: auto;
+      }
       .decor-tiles {
         display: flex;
         gap: 10px;
@@ -191,6 +204,61 @@
       .cinematic-actions button:disabled {
         opacity: 0.5;
         cursor: default;
+      }
+      #cinematic-camera-controls {
+        position: fixed;
+        top: max(74px, calc(env(safe-area-inset-top) + 74px));
+        left: 50%;
+        z-index: 30;
+        width: 116px;
+        padding: 6px;
+        transform: translateX(-50%);
+        display: grid;
+        grid-template-columns: repeat(2, 44px);
+        justify-content: center;
+        gap: 5px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: rgba(31, 36, 42, 0.94);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+      }
+      #cinematic-camera-controls[hidden] {
+        display: none;
+      }
+      #cinematic-camera-controls button {
+        width: 44px;
+        height: 36px;
+        padding: 0;
+        font: inherit;
+        font-size: 1.25rem;
+        font-weight: 600;
+        color: var(--text);
+        background: #303840;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        cursor: pointer;
+        touch-action: none;
+        user-select: none;
+      }
+      #cinematic-look-at {
+        grid-column: 1 / -1;
+        color: var(--muted);
+        font: 0.65rem/1.2 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+        text-align: center;
+        white-space: nowrap;
+      }
+      .cinematic-camera-title {
+        grid-column: 1 / -1;
+        color: var(--muted);
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        line-height: 1;
+        text-align: center;
+      }
+      #cinematic-camera-controls button:active {
+        background: var(--accent);
+        border-color: var(--accent);
       }
       #cinematic-record {
         color: #fff;
@@ -499,61 +567,72 @@
     </main>
 
     <div id="cinematic-timer" role="timer" hidden>0,0 s</div>
+    <div id="cinematic-camera-controls" hidden aria-label="Défilement de la caméra">
+      <span class="cinematic-camera-title">PAN</span>
+      <button type="button" id="cinematic-pan-left" aria-label="Pan gauche" title="Pan gauche">←</button>
+      <button type="button" id="cinematic-pan-right" aria-label="Pan droit" title="Pan droit">→</button>
+      <span class="cinematic-camera-title">ROTATION</span>
+      <button type="button" id="cinematic-rotate-left" aria-label="Rotation gauche" title="Rotation gauche">↶</button>
+      <button type="button" id="cinematic-rotate-right" aria-label="Rotation droite" title="Rotation droite">↷</button>
+      <output id="cinematic-look-at">lookAt : 0,0,0</output>
+    </div>
 
-    <section aria-labelledby="decor-title">
-      <h2 id="decor-title" class="section-title">
-        <button type="button" id="decor-toggle" class="section-toggle" aria-expanded="false" aria-controls="decor-content">
-          Décor
-        </button>
-      </h2>
-      <div id="decor-content" hidden>
-        <div id="object-toolbar" class="object-toolbar" hidden aria-label="Actions sur l'objet sélectionné">
-          <button type="button" id="rotate-left" aria-label="Tourner vers la gauche" title="Rotation gauche">↶</button>
-          <button type="button" id="rotate-right" aria-label="Tourner vers la droite" title="Rotation droite">↷</button>
-          <button type="button" id="scale-up" aria-label="Agrandir l'objet" title="Agrandir">+</button>
-          <button type="button" id="scale-down" aria-label="Réduire l'objet" title="Réduire">&minus;</button>
-          <button type="button" id="remove-decor" aria-label="Retirer l'objet sélectionné" title="Retirer">×</button>
+    <div id="editor-sections">
+      <section aria-labelledby="decor-title">
+        <h2 id="decor-title" class="section-title">
+          <button type="button" id="decor-toggle" class="section-toggle" aria-expanded="false" aria-controls="decor-content">
+            Décor
+          </button>
+        </h2>
+        <div id="decor-content" hidden>
+          <div id="object-toolbar" class="object-toolbar" hidden aria-label="Actions sur l'objet sélectionné">
+            <button type="button" id="rotate-left" aria-label="Tourner vers la gauche" title="Rotation gauche">↶</button>
+            <button type="button" id="rotate-right" aria-label="Tourner vers la droite" title="Rotation droite">↷</button>
+            <button type="button" id="scale-up" aria-label="Agrandir l'objet" title="Agrandir">+</button>
+            <button type="button" id="scale-down" aria-label="Réduire l'objet" title="Réduire">&minus;</button>
+            <button type="button" id="remove-decor" aria-label="Retirer l'objet sélectionné" title="Retirer">×</button>
+          </div>
+          <div id="decor-tiles" class="decor-tiles" aria-label="Décor à placer"></div>
+          <div class="toggles">
+            <label><input type="checkbox" id="night" checked /> Lampadaires allumés</label>
+            <button type="button" id="save">Sauvegarder</button>
+            <span id="save-status" role="status"></span>
+          </div>
         </div>
-        <div id="decor-tiles" class="decor-tiles" aria-label="Décor à placer"></div>
-        <div class="toggles">
-          <label><input type="checkbox" id="night" checked /> Lampadaires allumés</label>
-          <button type="button" id="save">Sauvegarder</button>
-          <span id="save-status" role="status"></span>
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <section aria-labelledby="cinematic-title">
-      <h2 id="cinematic-title" class="section-title">
-        <button type="button" id="cinematic-toggle" class="section-toggle" aria-expanded="false" aria-controls="cinematic-content">
-          Cinématique
-        </button>
-      </h2>
-      <div id="cinematic-content" hidden>
-        <p class="cinematic-hint">
-          Clique sur <strong>Enregistrer</strong>, puis maintiens le clic gauche ou droit sur la scène pour filmer une
-          séquence ; relâche pour l’arrêter. La prise est enregistrée en vidéo et sa vignette apparaît sous les boutons.
-          Au départ de la course, la cinématique rejoue les séquences dans l’ordre.
-        </p>
-        <div id="cinematic-sequence-actions" class="cinematic-actions" hidden>
-          <button type="button" id="cinematic-play">Jouer la vidéo .mp4</button>
-          <button type="button" id="cinematic-download">Télécharger la vidéo .mp4</button>
-          <button type="button" id="cinematic-extend">Prolonger la séquence</button>
-          <button type="button" id="cinematic-clear">Supprimer la séquence</button>
-          <span id="cinematic-selected-label"></span>
-        </div>
+      <section aria-labelledby="cinematic-title">
+        <h2 id="cinematic-title" class="section-title">
+          <button type="button" id="cinematic-toggle" class="section-toggle" aria-expanded="false" aria-controls="cinematic-content">
+            Cinématique
+          </button>
+        </h2>
+        <div id="cinematic-content" hidden>
+          <p class="cinematic-hint">
+            Clique sur <strong>Enregistrer</strong>, puis maintiens l’un des quatre boutons de caméra pour filmer une
+            séquence ; relâche pour l’arrêter. La prise est enregistrée en vidéo et sa vignette apparaît sous les boutons.
+            Au départ de la course, la cinématique rejoue les séquences dans l’ordre.
+          </p>
+          <div id="cinematic-sequence-actions" class="cinematic-actions" hidden>
+            <button type="button" id="cinematic-play">Jouer la vidéo .mp4</button>
+            <button type="button" id="cinematic-download">Télécharger la vidéo .mp4</button>
+            <button type="button" id="cinematic-extend">Prolonger la séquence</button>
+            <button type="button" id="cinematic-clear">Supprimer la séquence</button>
+            <span id="cinematic-selected-label"></span>
+          </div>
         <div class="cinematic-actions">
           <button type="button" id="cinematic-record">Enregistrer</button>
           <span id="cinematic-status" role="status"></span>
         </div>
         <label class="cinematic-transition" for="cinematic-transition-duration">
-          Durée du fondu au début et à la fin :
-          <input id="cinematic-transition-duration" type="range" min="0" max="3" step="0.1" value="0.5">
-          <output id="cinematic-transition-value" for="cinematic-transition-duration">0,5 s</output>
-        </label>
-        <div id="cinematic-sequences" class="cinematic-sequences" role="group" aria-label="Séquences enregistrées" hidden></div>
-      </div>
-    </section>
+            Durée du fondu au début et à la fin :
+            <input id="cinematic-transition-duration" type="range" min="0" max="3" step="0.1" value="0.5">
+            <output id="cinematic-transition-value" for="cinematic-transition-duration">0,5 s</output>
+          </label>
+          <div id="cinematic-sequences" class="cinematic-sequences" role="group" aria-label="Séquences enregistrées" hidden></div>
+        </div>
+      </section>
+    </div>
 
     <script type="module" src="/circuits/viewer.js"></script>
   </body>
