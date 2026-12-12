@@ -92,13 +92,15 @@ const unloadingLabel = unloadingPanel.querySelector('.label');
 const missionPanel = document.getElementById('mission-complete');
 const missionSummary = document.getElementById('mission-summary');
 
-// Indication « Appuie sur ← pour partir » : side = côté du trottoir où attend la moto (+1 droite, -1 gauche),
-// la flèche à presser est celle qui ramène vers la route
+// Indication de départ : side = côté du trottoir où attend la moto (+1 droite, -1 gauche), la flèche à presser est
+// celle qui ramène vers la route. En Livraison, la moto roule ensuite automatiquement ; en Défi, il faut maintenir
+// l'accélérateur (↑ / ▲).
 // uturn : ajoute « ↓ demi-tour » (demi-tour possible depuis le trottoir)
 function showStartHint(side, verb, uturn = false) {
   const left = side > 0;
+  const gasHint = gameMode === 'delivery' ? '' : ` puis <span class="key-keyboard">↑</span><span class="key-touch">▲</span>`;
   startHint.innerHTML = `Appuie sur <span class="key-keyboard">${left ? '←' : '→'}</span><span class="key-touch">${
-    left ? '◀' : '▶'}</span> pour ${verb}${
+    left ? '◀' : '▶'}</span>${gasHint} pour ${verb}${
     uturn ? ' · <span class="key-keyboard">↓</span><span class="key-touch">▼</span> demi-tour' : ''}<span class="key-keyboard"> · R regarder derrière</span>`;
   startHint.hidden = false;
 }
@@ -256,7 +258,7 @@ function setEngineTrack(track) {
   }
 }
 
-function updateEngineAudio(delta, boosting) {
+function updateEngineAudio(delta, accelerating) {
   const shouldPlay = started && !paused && !gameOver && !inMenu && document.visibilityState === 'visible';
   if (!shouldPlay) {
     if (engineAudioPlaying) stopEngineAudio();
@@ -264,9 +266,8 @@ function updateEngineAudio(delta, boosting) {
   }
   if (!engineAudioPlaying) startEngineAudio();
 
-  // Accélération : en Défi avec n'importe quelle moto et touche/bouton maintenu.
-  const canBoost = gameMode === 'challenge';
-  setEngineTrack(canBoost && boosting ? 'accel' : 'stand');
+  // Accélération : piste dédiée tant que le gaz est ouvert (↑ / ▲, ou TURBO en Défi).
+  setEngineTrack(accelerating ? 'accel' : 'stand');
 
   // Fondu très court sur la piste active seulement, pour éviter un clic au changement de source.
   const target = engineBaseVolume() * masterVolume;
@@ -1305,6 +1306,13 @@ function endGame(reason = '') {
 }
 
 function restart() {
+  clearInterval(dialogueTypingTimer);
+  dialogueTyping = false;
+  dialogueActive = false;
+  dialogueEndsMission = false;
+  dialogueIndex = 0;
+  dialogueBox.hidden = true;
+  document.body.classList.remove('dialogue-active');
   stopCircuitCinematic();
   introCameraTime = 0;
   document.body.classList.remove('intro-camera');
@@ -1335,6 +1343,8 @@ function restart() {
   placeWorld();
   cameraHeading = playerHeading;
   speed = 0;
+  throttle = 0;
+  gasHeld = false;
   raceTime = 0; // chrono du Défi remis à zéro avant chaque départ
   if (gameMode === 'challenge') updateChronometer();
   speedLimit = SPEED; // vitesse normale de 80 km/h au départ de chaque course
@@ -1517,6 +1527,7 @@ function startGame(mode) {
   }
   document.body.classList.remove('in-menu', 'in-missions', 'in-circuits');
   updateStopButton(); // TURBO en Défi (toutes motos), STOP sinon
+  if (delivery) startDeliveryDialogue();
 }
 
 // Tous les produits livrés : mission réussie, la suivante est débloquée
@@ -1527,10 +1538,11 @@ function finishMission() {
   const { deliveries, reward } = missionData(currentMission);
   const total = deliveries.length;
   missionSummary.textContent = `${total} produits livrés en ${Math.floor(distance)} m : +${formatFric(total * reward)} Fric.`;
-  missionPanel.hidden = false;
+  missionPanel.hidden = currentMission === 2;
   startHint.hidden = true;
   updateArrows();
-  document.getElementById('complete-missions').focus();
+  if (currentMission === 2) startDeliveryEndDialogue();
+  else document.getElementById('complete-missions').focus();
 }
 
 document.getElementById('complete-missions').addEventListener('click', () => {
@@ -1607,18 +1619,167 @@ volumeSlider.addEventListener('input', () => {
 // Un clic choisit la mission (description à gauche) ; le bouton Démarrer lance la partie. Pour l'instant, chaque
 // mission lance la même partie libre dans le réseau de rues.
 const missionGrid = document.querySelector('#missions .grid');
+const missionTitle = document.getElementById('mission-title');
 const missionDescription = document.getElementById('mission-description');
 const missionStart = document.getElementById('mission-start');
+const dialogueBox = document.getElementById('dialogue-box');
+const dialogueSkip = document.getElementById('dialogue-skip');
+const dialogueName = document.getElementById('dialogue-name');
+const dialoguePortrait = document.getElementById('dialogue-portrait');
+const dialogueText = document.getElementById('dialogue-text');
 const LOCK_ICON = `<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3"
   fill="none" stroke="#1b1b1b" stroke-width="2.5"/><rect x="4" y="10" width="16" height="12" rx="2" fill="#1b1b1b"/></svg>`;
 let currentMission = 1;
 let selectedMission = null; // mission choisie dans l'écran Livraison ; Démarrer la lance
+let dialogueActive = false;
+let dialogueIndex = 0;
+let dialogueTyping = false;
+let dialogueTypingTimer = 0;
+let activeDialogue = null;
+let dialogueEndsMission = false;
+const DELIVERY_DIALOGUES = {
+  1: {
+    name: 'Mr ADJOVI',
+    portrait: '/adjovi_mini.webp',
+    lines: [
+      "Alors, c'est toi le petit dont Koffi m'a parlé ?",
+      'On va voir ce que tu vaux.',
+      "Commence déjà par me livrer ce colis à l'autre bout de la rue.",
+      "Le client t'attend. Ne traîne pas !",
+    ],
+  },
+  2: {
+    start: {
+      name: 'Mr ADJOVI',
+      portrait: '/adjovi_mini.webp',
+      lines: [
+        "Le client vient de m'appeler. Il a bien reçu son colis.",
+        "C'est bien pour un début, voici deux autres livraisons pour toi.",
+        "Dépêche-toi et ne te trompe pas d'adresse.",
+      ],
+    },
+    end: {
+      name: 'Junior',
+      portrait: '/junior_mini.webp',
+      lines: [
+        'Super, mon colis !',
+        'Mais attendez une minute...',
+        "J'ai l'impression de vous connaître.",
+        "Vous connaissez le quartier de Sègbèya ? Moi aussi, j'ai passé mon enfance là-bas.",
+        "C'est juste que votre tête me rappelle des souvenirs.",
+        "Dossou, c'est toi, Dossou ?",
+        "Oui, c'est bien toi ! Moi, c'est Junior. On était voisins.",
+        'Waouh, quelle surprise ! Cotonou est vraiment petit.',
+        "Je crois que ça doit faire dix ans qu'on a quitté le quartier. Bref, tu deviens quoi dans ce pays ?",
+        "OK, je vois. Tu fais des livraisons pour te dépanner... Ce n'est pas mal.",
+        'Moi, je suis dans le business.',
+        "Si tu as besoin d'arrondir tes fins de mois, n'hésite pas à me voir. Je peux te brancher sur quelques plans.",
+      ],
+    },
+  },
+};
+
+function showNextDialogue() {
+  const dialogue = activeDialogue;
+  if (!dialogue) return;
+  clearInterval(dialogueTypingTimer);
+  dialogueTyping = false;
+  if (dialogueIndex >= dialogue.lines.length) {
+    dialogueActive = false;
+    activeDialogue = null;
+    const showMissionPanel = dialogueEndsMission;
+    dialogueEndsMission = false;
+    dialogueBox.hidden = true;
+    document.body.classList.remove('dialogue-active');
+    if (showMissionPanel) {
+      missionPanel.hidden = false;
+      document.getElementById('complete-missions').focus();
+    }
+    return;
+  }
+  dialogueName.textContent = dialogue.name;
+  dialoguePortrait.src = dialogue.portrait;
+  const line = dialogue.lines[dialogueIndex++];
+  let character = 0;
+  dialogueText.textContent = '';
+  dialogueTyping = true;
+  dialogueTypingTimer = setInterval(() => {
+    character += 1;
+    dialogueText.textContent = line.slice(0, character);
+    if (character >= line.length) {
+      clearInterval(dialogueTypingTimer);
+      dialogueTyping = false;
+    }
+  }, 28);
+}
+
+function skipDeliveryDialogue() {
+  clearInterval(dialogueTypingTimer);
+  dialogueTyping = false;
+  dialogueActive = false;
+  activeDialogue = null;
+  const showMissionPanel = dialogueEndsMission;
+  dialogueEndsMission = false;
+  dialogueBox.hidden = true;
+  document.body.classList.remove('dialogue-active');
+  if (showMissionPanel) {
+    missionPanel.hidden = false;
+    document.getElementById('complete-missions').focus();
+  }
+}
+
+function startDialogue(dialogue, endsMission = false) {
+  if (!dialogue) return false;
+  activeDialogue = dialogue;
+  dialogueEndsMission = endsMission;
+  dialogueIndex = 0;
+  dialogueActive = true;
+  dialogueBox.hidden = false;
+  document.body.classList.add('dialogue-active');
+  showNextDialogue();
+  return true;
+}
+
+function startDeliveryDialogue() {
+  const dialogue = currentMission === 1
+    ? DELIVERY_DIALOGUES[1]
+    : currentMission === 2
+      ? DELIVERY_DIALOGUES[2].start
+      : null;
+  return startDialogue(dialogue);
+}
+
+function startDeliveryEndDialogue() {
+  return startDialogue(currentMission === 2 ? DELIVERY_DIALOGUES[2].end : null, true);
+}
+
+dialogueBox.addEventListener('click', () => {
+  advanceDialogueInput();
+});
+
+function advanceDialogueInput() {
+  if (dialogueTyping) {
+    clearInterval(dialogueTypingTimer);
+    dialogueText.textContent = activeDialogue.lines[dialogueIndex - 1];
+    dialogueTyping = false;
+    return;
+  }
+  showNextDialogue();
+}
+
+dialogueSkip.addEventListener('click', (event) => {
+  event.stopPropagation();
+  skipDeliveryDialogue();
+});
 
 // Choisit une mission dans la grille : met la vignette en avant et affiche sa description à gauche.
 function selectMission(n, number, button) {
   selectedMission = n;
-  const description = missionData(n).description;
-  missionDescription.textContent = description || `Mission ${number}`;
+  const mission = missionData(n);
+  missionTitle.textContent = mission.title || `Mission ${number}`;
+  missionTitle.hidden = false;
+  missionDescription.textContent = mission.description || 'Description indisponible.';
+  missionStart.hidden = false;
   missionStart.disabled = false;
   for (const tile of missionGrid.children) {
     const active = tile === button;
@@ -1666,20 +1827,19 @@ function showMissions(city = shownCity || missionCity(unlockedMission())) {
     missionGrid.append(button);
   }
   missionGrid.scrollTop = 0;
-  // Mission choisie par défaut : celle débloquée (la suivante à jouer) si elle est dans cette ville, sinon la
-  // première mission jouable de la ville.
-  const unlocked = unlockedMission();
-  const preferred = [...missionGrid.children].find(
-    (tile) => Number(tile.dataset.mission) === unlocked && !tile.disabled
-  );
-  const target = preferred ?? missionGrid.querySelector('.mission:not(:disabled)');
-  if (target) {
-    selectMission(Number(target.dataset.mission), Number(target.dataset.number), target);
-  } else {
-    selectedMission = null;
-    missionDescription.textContent = 'Aucune mission disponible.';
-    missionStart.disabled = true;
+  // Aucune mission présélectionnée : la description invite à choisir et Démarrer reste inactif tant qu'on n'a
+  // pas cliqué sur une mission jouable.
+  selectedMission = null;
+  for (const tile of missionGrid.children) {
+    tile.classList.remove('selected');
+    tile.setAttribute('aria-pressed', 'false');
   }
+  const anyPlayable = Boolean(missionGrid.querySelector('.mission:not(:disabled)'));
+  missionTitle.textContent = '';
+  missionTitle.hidden = true;
+  missionDescription.textContent = anyPlayable ? 'Sélectionnez une mission' : 'Aucune mission disponible.';
+  missionStart.hidden = true;
+  missionStart.disabled = true;
   document.body.classList.add('in-missions');
   missionGrid.querySelector('.mission:not(:disabled)')?.focus();
 }
@@ -1854,6 +2014,16 @@ window.addEventListener('keydown', (event) => {
   if (event.repeat) return;
   if (event.target.closest?.('#camera-tuner')) return; // flèches sur un curseur de réglage de la caméra
   if (inMenu) return; // le menu se pilote avec ses boutons (Tab / Entrée au clavier)
+  if (dialogueActive) {
+    if (event.key === ' ') {
+      event.preventDefault();
+      advanceDialogueInput();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      skipDeliveryDialogue();
+    }
+    return;
+  }
 
   if (gameOver) {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -1887,7 +2057,11 @@ window.addEventListener('keydown', (event) => {
   else if (event.key === 'ArrowDown') {
     event.preventDefault(); // pas de défilement de la page
     pressDirection(UTURN);
-  } else if (event.key === ' ') {
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault(); // pas de défilement de la page
+    pressGas();
+  } else if (event.key === 'w' || event.key === 'W') pressGas();
+  else if (event.key === ' ') {
     event.preventDefault(); // pas de clic sur un bouton qui aurait le focus
     startStopAction();
   }
@@ -1897,28 +2071,40 @@ window.addEventListener('keyup', (event) => {
   if (event.key === 'ArrowLeft') releaseDirection(-1);
   else if (event.key === 'ArrowRight') releaseDirection(1);
   else if (event.key === 'ArrowDown') releaseDirection(UTURN);
+  else if (event.key === 'ArrowUp' || event.key === 'w' || event.key === 'W') releaseGas();
   if (event.key === ' ') releaseStop();
   if (event.key === 'r' || event.key === 'R') lookingBack = false;
 });
 // Fenêtre qui perd le focus : on ne recevra pas le relâchement de la touche
 window.addEventListener('blur', () => {
   releaseStop();
+  releaseGas();
   turnHold.dir = null; // appui abandonné : ni virage ni changement de couloir
   lookingBack = false;
 });
 
-// Espace / bouton tactile STOP maintenu. En Défi (toutes motos), il devient un accélérateur (turbo) :
-// le plafond de vitesse monte de 80 à 140 km/h en 5 s puis revient à 80 km/h au relâchement. Ailleurs, c'est le
-// frein habituel (arrêt progressif en BRAKE_DISTANCE m, reprise automatique au relâchement).
+// Espace / bouton tactile STOP maintenu. En Défi (toutes motos), il ouvre aussi le gaz et fait monter le plafond
+// de vitesse de 80 à 140 km/h en 5 s, puis le ramène à 80 km/h au relâchement. En Livraison, c'est le frein
+// habituel (arrêt progressif en BRAKE_DISTANCE m). Le gaz se contrôle aussi avec ↑ / W / ▲ (voir pressGas).
 // `braking` et `boosting` sont calculés à chaque image dans animate().
 let stopHeld = false;
 
 function startStopAction() {
-  if (paused || gameOver || inMenu || introCameraActive() || !started) return;
+  if (dialogueActive || paused || gameOver || inMenu || introCameraActive() || !started) return;
   stopHeld = true;
 }
 function releaseStop() {
   stopHeld = false;
+}
+
+// Accélérateur : ↑ / W au clavier, bouton ▲ sur écran tactile (et TURBO en Défi). Maintenu = gaz ouvert ;
+// la vitesse monte progressivement puis redescend doucement au relâchement (voir animate).
+function pressGas() {
+  if (dialogueActive || paused || gameOver || inMenu || introCameraActive()) return;
+  gasHeld = true;
+}
+function releaseGas() {
+  gasHeld = false;
 }
 
 // Bas (clavier ↓ et bouton tactile ▼, affiché seulement quand c'est possible) : demi-tour au prochain
@@ -1949,7 +2135,7 @@ function parkedUturn() {
   started = true;
   startEngineAudio();
   startRaceChronometer();
-  startHint.hidden = true;
+  // L'indication reste affichée jusqu'au premier mètre parcouru : elle rappelle le nouvel accélérateur (↑ / ▲).
   currentLane = parkedSide > 0 ? laneCount() - 1 : firstLane();
   startLaneChange();
 }
@@ -2018,14 +2204,14 @@ function updateTurnHold(delta, step) {
 
 // Gauche / droite : -1 = gauche, +1 = droite. Sur le trottoir : départ ; sinon : change de couloir.
 function steer(direction) {
-  if (paused || gameOver || inMenu) return;
+  if (dialogueActive || paused || gameOver || inMenu) return;
   // Départ : la flèche gauche fait descendre la moto du trottoir vers le couloir de droite, et elle démarre
   if (!started) {
     if (deliveryState || direction !== -parkedSide) return; // pas pendant la livraison
     started = true;
     startEngineAudio();
     startRaceChronometer();
-    startHint.hidden = true;
+    // L'indication reste affichée jusqu'au premier mètre parcouru : elle rappelle le nouvel accélérateur (↑ / ▲).
     currentLane = parkedSide > 0 ? laneCount() - 1 : firstLane();
     startLaneChange();
     return;
@@ -2047,6 +2233,7 @@ function updateStopButton() {
 }
 
 const TOUCH_ACTIONS = {
+  up: pressGas,
   left: () => pressDirection(-1),
   right: () => pressDirection(1),
   down: () => pressDirection(UTURN),
@@ -2070,6 +2257,8 @@ for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
     document.getElementById(id).addEventListener(type, () => releaseDirection(dir));
   }
   brakeButton.addEventListener(type, releaseStop);
+  // ▲ accélérateur relâché (ou doigt qui glisse hors du bouton) : le gaz se referme
+  document.getElementById('up').addEventListener(type, releaseGas);
   // Bouton « regarder derrière » relâché : la caméra revient derrière la moto
   document.getElementById('look-back').addEventListener(type, () => {
     lookingBack = false;
@@ -2087,8 +2276,15 @@ window.addEventListener('resize', () => {
 const SPEED = 80 / 3.6; // vitesse normale en Défi : 80 km/h (22,22 m/s)
 const BOOST_SPEED = 140 / 3.6; // vitesse max du turbo en Défi : 140 km/h (38,89 m/s), toutes motos
 const BOOST_RAMP = (BOOST_SPEED - SPEED) / 5; // ~3,33 m/s² : 140 km/h atteint en 5 s, retour en 5 s
-let speedLimit = SPEED; // plafond courant : 12 → 22,22 pendant le turbo, puis 12
-let speed = 0; // vitesse actuelle : 0 à l'arrêt au départ, speedLimit en roulant
+// Accélérateur : maintenir ↑ / W / ▲ (et TURBO en Défi) ouvre le gaz progressivement. La moto n'avance plus
+// toute seule : elle accélère tant que le gaz est ouvert et ralentit doucement en roue libre au relâchement.
+const THROTTLE_OPEN_RATE = 2.8; // 0 → 1 en ~0,36 s
+const THROTTLE_CLOSE_RATE = 4; // 1 → 0 en 0,25 s (le gaz se referme plus vite qu'il ne s'ouvre)
+const ENGINE_BRAKE = 3.2; // m/s² en roue libre : ~7 s pour passer de 80 km/h à l'arrêt
+let throttle = 0; // position de l'accélérateur : 0 fermé, 1 plein gaz
+let gasHeld = false; // ↑ / W / ▲ maintenus (en Défi, TURBO ouvre aussi le gaz)
+let speedLimit = SPEED; // plafond courant : 22,22 → 38,89 pendant le turbo, puis retour à 22,22
+let speed = 0; // vitesse actuelle (m/s), toujours comprise entre 0 et speedLimit
 let started = false; // la moto roule (false : garée sur un trottoir, au départ ou pour une livraison)
 let parkedSide = 1; // trottoir où la moto est garée : +1 droite, -1 gauche
 
@@ -2172,7 +2368,7 @@ const FUEL_MAX = 100;
 const FUEL_PER_METER = FUEL_MAX / 1000; // réservoir plein : environ 1000 m (83 s)
 const CAN_FUEL = 30;
 const BRAKE = 6; // décélération (m/s²) en panne : arrêt en 2 s
-const ACCELERATION = 6; // m/s² : au départ (SPEED atteinte en 2 s), après un freinage ou un bidon en roue libre
+const ACCELERATION = 6; // m/s² à plein gaz : 80 km/h atteint en ~3,7 s ; moins si le gaz n'est qu'entrouvert
 const BRAKE_DISTANCE = 5; // m : distance d'arrêt depuis la pleine vitesse, frein maintenu
 const BRAKE_DECELERATION = (SPEED * SPEED) / (2 * BRAKE_DISTANCE); // 14,4 m/s²
 let fuel = FUEL_MAX;
@@ -2358,7 +2554,7 @@ function animate(timestamp) {
   const delta = Math.min(timer.getDelta(), 0.1);
   circuitRoad.userData.updateFlag?.(timestamp * 0.001); // vague horizontale du drapeau du Défi
   let speedEffect = 0; // intensité des traînées : 0 sauf turbo en Défi
-  let engineBoosting = false; // garde l'appui sur l'accélérateur pour le changement de piste moteur
+  let engineAccelerating = false; // gaz ouvert : piste moteur « accélération »
 
   // Écran Moto ou Livraison ouvert : la ville n'est plus dessinée (canvas #game caché, fond bleu foncé) ; sur
   // l'écran Moto seul l'aperçu de la moto (garage.js, son propre renderer) tourne. Le survol et la circulation
@@ -2378,18 +2574,21 @@ function animate(timestamp) {
     }
     const delivery = gameMode === 'delivery';
 
-    // Défi (toutes motos) : Espace / STOP devient un accélérateur. Le plafond monte de 22,22 à 38,89 m/s (80 à 140 km/h) en 5 s,
-    // puis revient à 12 progressivement au relâchement. En Livraison, le même appui reste le frein.
+    // En Livraison, la moto roule automatiquement dès qu'elle a quitté le trottoir ; STOP / Espace reste le frein.
+    // En Défi, ↑ / W / ▲ commande le gaz et TURBO fait aussi monter le plafond de 80 à 140 km/h.
     const turbo = gameMode === 'challenge';
     const boosting = turbo && stopHeld;
-    engineBoosting = boosting;
+    const gas = gasHeld || boosting; // en Défi, TURBO accélère aussi
     const braking = stopHeld && !turbo;
+    const automaticDelivery = delivery && started && !braking;
+    engineAccelerating = gas || automaticDelivery; // piste moteur « accélération » pendant la traction
     speedLimit = boosting
       ? Math.min(BOOST_SPEED, speedLimit + BOOST_RAMP * delta)
       : Math.max(SPEED, speedLimit - BOOST_RAMP * delta);
 
     // Panne d'essence : la moto ralentit jusqu'à l'arrêt, puis Game Over
     if (deliveryState === 'braking') {
+      throttle = 0; // le gaz est coupé pendant l'arrêt sur le trottoir
       speed = Math.max(0, speed - DELIVERY_BRAKE * delta);
       if (speed === 0) {
         deliveryState = 'unloading';
@@ -2400,6 +2599,7 @@ function animate(timestamp) {
         unloadingPanel.hidden = false;
       }
     } else if (deliveryState === 'unloading') {
+      throttle = 0;
       unloadTimer = Math.max(0, unloadTimer - delta);
       unloadingLevel.style.transform = `scaleX(${unloadTimer / stopDuration})`;
       // Station essence : la jauge se remplit pendant le plein
@@ -2437,18 +2637,33 @@ function animate(timestamp) {
         }
       }
     } else if (delivery && fuel <= 0) {
+      throttle = 0; // plus de gaz sans essence
       speed = Math.max(0, speed - BRAKE * delta);
       if (speed === 0) endGame("Panne d'essence !");
-    } else if (started && braking) {
-      // Frein maintenu (Espace ou STOP) : arrêt progressif
-      speed = Math.max(0, speed - BRAKE_DECELERATION * delta);
-    } else if (started && speed < speedLimit) {
-      // Démarrage, reprise après un freinage (touche relâchée) ou montée vers le plafond du turbo
-      speed = Math.min(speedLimit, speed + ACCELERATION * delta);
-    } else if (started && speed > speedLimit) {
-      // Turbo relâché : la vitesse redescend vers 22,22 m/s (80 km/h) au rythme du plafond
-      speed = Math.max(speedLimit, speed - BOOST_RAMP * delta);
+    } else if (started) {
+      if (braking) {
+        // Frein maintenu (Espace ou STOP en Livraison) : arrêt progressif, gaz coupé
+        throttle = 0;
+        speed = Math.max(0, speed - BRAKE_DECELERATION * delta);
+      } else if (automaticDelivery) {
+        // Livraison : accélération automatique jusqu'à 80 km/h après le départ du trottoir.
+        throttle = 1;
+        speed = Math.min(speedLimit, speed + ACCELERATION * delta);
+      } else if (gas) {
+        // Défi : le gaz s'ouvre pendant l'appui et se referme au relâchement.
+        throttle = Math.min(1, Math.max(0, throttle + THROTTLE_OPEN_RATE * delta));
+        // Gaz ouvert : montée vers le plafond du mode (turbo en Défi) ; à demi-gaz, l'accélération est plus douce
+        speed = Math.min(speedLimit, speed + ACCELERATION * throttle * delta);
+      } else {
+        throttle = Math.max(0, throttle - THROTTLE_CLOSE_RATE * delta);
+        // Gaz relâché : roue libre, la moto ralentit doucement au lieu de garder sa vitesse
+        speed = Math.max(0, speed - ENGINE_BRAKE * delta);
+      }
+      // Turbo relâché alors que la moto roule au-dessus du plafond : retour progressif vers ce plafond
+      if (speed > speedLimit) speed = Math.max(speedLimit, speed - BOOST_RAMP * delta);
     }
+    // L'indication de départ reste affichée tant que la moto n'a pas vraiment avancé
+    if (started && speed > 0.5) startHint.hidden = true;
     // Feu stop : allumé pendant les freinages
     setBrakeLight((started && braking) || deliveryState === 'braking' || (delivery && fuel <= 0 && speed > 0));
     updateSpeedometer(speed * 3.6); // m/s → km/h
@@ -2670,7 +2885,7 @@ function animate(timestamp) {
   } else updateCamera(delta);
 
   applySpeedEffect(delta, speedEffect);
-  updateEngineAudio(delta, engineBoosting);
+  updateEngineAudio(delta, engineAccelerating);
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
@@ -2827,6 +3042,8 @@ if (import.meta.env.DEV) {
     mode: gameMode,
     speedKmh: Math.round(speed * 3.6),
     speedLimitKmh: Math.round(speedLimit * 3.6),
+    throttle: Math.round(throttle * 100), // position du gaz en %
+    gasHeld,
     cinematic: circuitCinematic
       ? {
           time: Math.round(circuitCinematic.time * 100) / 100,

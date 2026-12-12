@@ -104,7 +104,7 @@ body {
 }
 
 /* Boutons tactiles : visibles uniquement sur les écrans tactiles (mobile, tablette). Croix de direction disposée en
-   cercle (▲ en haut, ◀ à gauche, ▶ à droite, ▼ en bas) et bouton STOP au centre, centrée en bas de l'écran.
+   cercle (▲ accélérateur en haut, ◀ à gauche, ▶ à droite, ▼ en bas) et bouton STOP au centre, centrée en bas de l'écran.
    --pad : diamètre du cercle, s'adapte à la hauteur de l'écran (150 à 200 px). Pour décaler la croix : changer
    `left` dans la règle de #touch-controls (ex. `left: 16px` pour la mettre à gauche, `right: 16px` à droite). */
 :root {
@@ -193,7 +193,7 @@ body {
   background: rgba(214, 40, 40, 0.85);
 }
 
-/* ▼ (demi-tour) : orange quand le demi-tour est possible, grisé sinon ; ▲ : pas encore d'action, toujours grisé */
+/* ▼ (demi-tour) : orange quand le demi-tour est possible, grisé sinon ; ▲ : accélérateur (maintenu) */
 #touch-controls #down:not([hidden]) {
   background: rgba(232, 100, 42, 0.85);
 }
@@ -646,8 +646,85 @@ body.in-missions #menu {
   display: none;
 }
 
+/* Côté gauche de l'écran Livraison : motif de colis et de navigation en fond, assombri pour que la description
+   reste lisible. Le motif défile en diagonale, de la gauche vers la droite et du haut vers le bas. */
+body.in-missions #missions > .menu-side {
+  position: relative;
+  background: #0d1b2e;
+}
+
+.mission-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Une tuile = une image (même rapport que mission-pattern.png) ; la grille fait 4 × 4 tuiles et une tuile sur deux
+   est renversée (miroir horizontal, vertical, ou les deux) : les bords qui se touchent sont donc identiques, sans
+   raccord visible. La grille est translatée de la moitié de sa largeur et de sa hauteur : le motif retrouve alors
+   exactement son état de départ (période de 2 tuiles dans chaque direction) et la boucle est invisible. */
+.mission-bg-track {
+  display: flex;
+  flex-direction: column;
+  height: 400%;
+  aspect-ratio: 1672 / 941; /* 4 tuiles de large sur 4 de haut : largeur déduite de la hauteur */
+  transform: translate(-50%, -50%);
+  animation: mission-bg-scroll 160s linear infinite;
+  will-change: transform; /* défilement composé par le GPU : pas de recalcul de mise en page */
+}
+
+.mission-bg-row {
+  display: flex;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+}
+
+.mission-bg-row span {
+  flex: 0 0 25%;
+  height: 100%;
+  background: url('/mission-pattern.png') center / 100% 100% no-repeat;
+}
+
+.mission-bg-row span:nth-child(even) {
+  transform: scaleX(-1);
+}
+
+.mission-bg-row:nth-child(even) span {
+  transform: scaleY(-1);
+}
+
+.mission-bg-row:nth-child(even) span:nth-child(even) {
+  transform: scale(-1, -1);
+}
+
+/* Voile sombre au-dessus du motif, sous le texte */
+.mission-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(13, 27, 46, 0.35), rgba(13, 27, 46, 0.35));
+}
+
+/* Vers la droite et vers le bas : la grille revient à sa position d'origine, identique au point de départ */
+@keyframes mission-bg-scroll {
+  to {
+    transform: translate(0, 0);
+  }
+}
+
+/* Pas de défilement pour qui a demandé moins d'animations */
+@media (prefers-reduced-motion: reduce) {
+  .mission-bg-track {
+    animation: none;
+  }
+}
+
 /* Côté gauche de l'écran Livraison : description de la mission choisie et bouton Démarrer */
 .mission-info {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -660,11 +737,153 @@ body.in-missions #menu {
   pointer-events: auto; /* le reste du côté gauche laisse passer */
 }
 
+#mission-title {
+  margin: 0;
+  color: #fff;
+  font: 700 clamp(26px, 3.2vw, 42px) / 1.1 system-ui, sans-serif;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+#mission-start[hidden] {
+  display: none;
+}
+
 #mission-description {
   margin: 0;
   font: 500 clamp(15px, 1.6vw, 19px) / 1.5 system-ui, sans-serif;
   color: #fff;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+/* Pendant le dialogue d'introduction, la boîte remplace les commandes tactiles et le compteur. */
+body.dialogue-active #touch-controls,
+body.dialogue-active #speedo,
+body.dialogue-active #start-hint,
+body.dialogue-active #turn-arrows {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#dialogue-box {
+  position: fixed;
+  z-index: 30;
+  left: 5vw;
+  right: 5vw;
+  bottom: 18px;
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  min-height: 118px;
+  padding: 22px 28px 16px 14px;
+  border: 6px solid #63dcff;
+  border-radius: 16px;
+  background: #12365d;
+  box-shadow: 0 0 0 3px #1c6f9d, 0 4px 0 5px rgba(0, 0, 0, 0.8);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+#dialogue-skip {
+  position: absolute;
+  right: 12px;
+  bottom: 9px;
+  padding: 5px 10px;
+  border: 2px solid #63dcff;
+  border-radius: 5px;
+  background: #0b2442;
+  color: #fff;
+  font: 700 13px / 1 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+#dialogue-skip:hover,
+#dialogue-skip:focus-visible {
+  background: #1c5681;
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+#dialogue-box[hidden] {
+  display: none;
+}
+
+.dialogue-character-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.dialogue-name {
+  color: #fff;
+  font: 700 16px / 1 system-ui, sans-serif;
+  letter-spacing: 0.03em;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.65);
+}
+
+.dialogue-character {
+  display: block;
+  width: 110px;
+  height: 110px;
+  overflow: hidden;
+  background: #0a1d35;
+}
+
+.dialogue-character img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#dialogue-text {
+  font: 600 clamp(18px, 2.2vw, 30px) / 1.35 system-ui, sans-serif;
+  text-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
+}
+
+.dialogue-next {
+  position: absolute;
+  right: 12px;
+  bottom: 7px;
+  color: #111;
+  font-size: 22px;
+  animation: dialogue-next-pulse 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes dialogue-next-pulse {
+  to { transform: translateY(4px); }
+}
+
+@media (max-width: 600px) {
+  #dialogue-box {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 10px;
+    min-height: 88px;
+    padding: 14px 22px 9px 9px;
+    border-width: 4px;
+    border-radius: 12px;
+  }
+
+  .dialogue-character {
+    width: 74px;
+    height: 74px;
+  }
+
+  .dialogue-name {
+    font-size: 12px;
+  }
+
+  #dialogue-text {
+    font-size: clamp(14px, 4vw, 19px);
+  }
 }
 
 #missions .go-button {

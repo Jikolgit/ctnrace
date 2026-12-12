@@ -38,13 +38,14 @@ export function missionData(n) {
   const city = missionCity(n);
   // La première mission de la ville 1 est un tutoriel fixe : un seul colis et une seule destination.
   // Les réglages admin ne doivent pas lui réajouter des livraisons.
-  const deliveryCount = n === 1 ? base.deliveries.length : config.deliveries;
+  const deliveryCount = n === 1 || n === 2 ? base.deliveries.length : config.deliveries;
   const deliveries = base.deliveries.slice(0, deliveryCount);
   for (const spot of deliveryPool(city)) {
     if (deliveries.length >= deliveryCount) break;
     if (!deliveries.some((d) => d.name === spot.name)) deliveries.push(spot);
   }
   return {
+    title: base.title ?? '',
     description: base.description ?? '',
     pickup: config.loaded ? null : (base.pickup ?? defaultPickup(city)),
     deliveries,

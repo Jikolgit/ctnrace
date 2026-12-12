@@ -249,8 +249,19 @@
       <!-- Même mise en page que le menu principal ; le côté gauche affiche la description de la mission sélectionnée
            et le bouton Démarrer (le canvas 3D n'est plus dessiné pendant cet écran) -->
       <aside class="menu-side">
+        <!-- Fond animé : grille de tuiles alternées normale / miroir (4 × 4) pour un défilement infini en diagonale,
+             sans raccord visible ni haut ni bas -->
+        <div class="mission-bg" aria-hidden="true">
+          <div class="mission-bg-track">
+            <div class="mission-bg-row"><span></span><span></span><span></span><span></span></div>
+            <div class="mission-bg-row"><span></span><span></span><span></span><span></span></div>
+            <div class="mission-bg-row"><span></span><span></span><span></span><span></span></div>
+            <div class="mission-bg-row"><span></span><span></span><span></span><span></span></div>
+          </div>
+        </div>
         <div class="mission-info">
-          <p id="mission-description">Description de la mission 1</p>
+          <h2 id="mission-title" hidden></h2>
+          <p id="mission-description">Sélectionnez une mission</p>
           <button id="mission-start" class="go-button" type="button" disabled>Démarrer</button>
         </div>
       </aside>
@@ -339,11 +350,21 @@
       </span>
     </div>
     <div id="touch-controls">
+      <button id="up" type="button" aria-label="Accélérer">&#9650;</button>
       <button id="left" type="button" aria-label="Gauche">&#9664;</button>
       <button id="brake" type="button" aria-label="Frein">STOP</button>
       <button id="down" type="button" aria-label="Demi-tour" hidden>&#9660;</button>
       <button id="look-back" type="button" aria-label="Regarder derrière" hidden>ARRIÈRE</button>
       <button id="right" type="button" aria-label="Droite">&#9654;</button>
+    </div>
+    <div id="dialogue-box" role="button" tabindex="0" aria-label="Continuer le dialogue" hidden>
+      <span class="dialogue-character-wrap">
+        <span id="dialogue-name" class="dialogue-name">Mr ADJOVI</span>
+        <span class="dialogue-character"><img id="dialogue-portrait" src="/adjovi_mini.webp" alt="" /></span>
+      </span>
+      <span id="dialogue-text"></span>
+      <span class="dialogue-next" aria-hidden="true">▼</span>
+      <button id="dialogue-skip" type="button">PASSER</button>
     </div>
     <div id="unloading" hidden>
       <span class="label">Livraison en cours</span>

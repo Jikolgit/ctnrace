@@ -21,7 +21,8 @@ export const missionInCity = (n) => ((n - 1) % MISSIONS_PER_CITY) + 1;
 // demande plusieurs allers-retours au point de chargement. (Plus tard : motos à débloquer, plus grandes.)
 export const BIKE_CAPACITY = 3;
 
-// Contenu des missions. description (facultatif) : texte affiché dans le panneau de description du menu Missions.
+// Contenu des missions. title (facultatif) : titre affiché en gras en tête du panneau de description ; description
+// (facultatif) : texte affiché sous ce titre dans le menu Missions.
 // pickup (facultatif) : point de chargement où l'on prend les produits avant de pouvoir livrer
 // (sans pickup, les produits sont déjà chargés au départ).
 // timeLimit (facultatif) : délai en secondes pour tout livrer, sinon Game Over.
@@ -32,18 +33,22 @@ export const BIKE_CAPACITY = 3;
 const CITY_1_MISSIONS = [
   {
     // Mission 1 (tutoriel) : un seul colis déjà chargé, à livrer d'un point A à un point B.
-    description: 'Un nouveau Job',
+    title: 'Un nouveau Job',
+    description:
+      "Dossou cherche du travail pour subvenir à ses besoins. Grâce à Tonton Koffi, il rencontre Mr ADJOVI, un commerçant qui lui confie sa première mission : livrer un colis à un client dans Cotonou. C'est le début de sa nouvelle activité de livreur.",
     deliveries: [
       { name: 'Ferrari Lounge', road: 'Rue 1520', at: 392, side: -1 }, // point de livraison du tutoriel
     ],
   },
   {
-    // Mission 2 : charger les 3 produits au Marché Dantokpa, puis les livrer dans le nord et l'est du quartier
+    // Mission 2 : charger deux produits au Marché Dantokpa, puis les livrer dans le quartier
+    title: 'Une rencontre inattendue',
+    description:
+      "Dossou poursuit son activité de livreur et reçoit une nouvelle mission de Mr ADJOVI : effectuer deux livraisons à des clients différents dans Cotonou. Mais cette tournée lui réserve une surprise : une rencontre inattendue avec une personne de son passé qui pourrait bien lui ouvrir de nouvelles possibilités.",
     pickup: { name: 'Marché Dantokpa', road: 'Rue Bel Air', at: 470, side: -1 },
     deliveries: [
       { name: 'Nora Hôtel', road: 'Rue 1650', at: 200, side: 1 },
       { name: 'Boutique Kpondehou', road: 'Rue 1460', at: 300, side: 1 },
-      { name: 'Akpakpa', road: 'Rue 1180', at: 440, side: -1 },
     ],
   },
   {
