@@ -1615,10 +1615,10 @@ let currentMission = 1;
 let selectedMission = null; // mission choisie dans l'écran Livraison ; Démarrer la lance
 
 // Choisit une mission dans la grille : met la vignette en avant et affiche sa description à gauche.
-// (Pour l'instant la description est un texte provisoire, remplacé par le vrai contenu plus tard.)
 function selectMission(n, number, button) {
   selectedMission = n;
-  missionDescription.textContent = `Description de la mission ${number}`;
+  const description = missionData(n).description;
+  missionDescription.textContent = description || `Mission ${number}`;
   missionStart.disabled = false;
   for (const tile of missionGrid.children) {
     const active = tile === button;
