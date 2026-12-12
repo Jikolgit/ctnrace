@@ -1604,11 +1604,28 @@ volumeSlider.addEventListener('input', () => {
 });
 
 // Écran des missions (Livraison) : une case par mission, seules les missions débloquées sont jouables.
-// Pour l'instant, chaque mission lance la même partie libre dans le réseau de rues.
+// Un clic choisit la mission (description à gauche) ; le bouton Démarrer lance la partie. Pour l'instant, chaque
+// mission lance la même partie libre dans le réseau de rues.
 const missionGrid = document.querySelector('#missions .grid');
+const missionDescription = document.getElementById('mission-description');
+const missionStart = document.getElementById('mission-start');
 const LOCK_ICON = `<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3"
   fill="none" stroke="#1b1b1b" stroke-width="2.5"/><rect x="4" y="10" width="16" height="12" rx="2" fill="#1b1b1b"/></svg>`;
 let currentMission = 1;
+let selectedMission = null; // mission choisie dans l'écran Livraison ; Démarrer la lance
+
+// Choisit une mission dans la grille : met la vignette en avant et affiche sa description à gauche.
+// (Pour l'instant la description est un texte provisoire, remplacé par le vrai contenu plus tard.)
+function selectMission(n, number, button) {
+  selectedMission = n;
+  missionDescription.textContent = `Description de la mission ${number}`;
+  missionStart.disabled = false;
+  for (const tile of missionGrid.children) {
+    const active = tile === button;
+    tile.classList.toggle('selected', active);
+    tile.setAttribute('aria-pressed', String(active));
+  }
+}
 
 // Ville affichée dans l'écran Missions (flèches ◀ ▶ sous le titre) ; au premier affichage, celle de la dernière
 // mission débloquée
@@ -1628,6 +1645,9 @@ function showMissions(city = shownCity || missionCity(unlockedMission())) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'mission';
+    button.dataset.mission = String(n);
+    button.dataset.number = String(i);
+    button.setAttribute('aria-pressed', 'false');
     button.innerHTML = `<span class="num">${i}</span><span class="label">Mission</span>`;
     if (!missionEnabled(n)) {
       // Désactivée dans l'interface admin : grise, sans cadenas, non jouable
@@ -1641,17 +1661,34 @@ function showMissions(city = shownCity || missionCity(unlockedMission())) {
       button.setAttribute('aria-label', `${cityName(city)}, mission ${i} (verrouillée)`);
     } else {
       button.setAttribute('aria-label', `${cityName(city)}, mission ${i}`);
-      button.addEventListener('click', () => {
-        currentMission = n;
-        startGame('delivery');
-      });
+      button.addEventListener('click', () => selectMission(n, i, button));
     }
     missionGrid.append(button);
   }
   missionGrid.scrollTop = 0;
+  // Mission choisie par défaut : celle débloquée (la suivante à jouer) si elle est dans cette ville, sinon la
+  // première mission jouable de la ville.
+  const unlocked = unlockedMission();
+  const preferred = [...missionGrid.children].find(
+    (tile) => Number(tile.dataset.mission) === unlocked && !tile.disabled
+  );
+  const target = preferred ?? missionGrid.querySelector('.mission:not(:disabled)');
+  if (target) {
+    selectMission(Number(target.dataset.mission), Number(target.dataset.number), target);
+  } else {
+    selectedMission = null;
+    missionDescription.textContent = 'Aucune mission disponible.';
+    missionStart.disabled = true;
+  }
   document.body.classList.add('in-missions');
   missionGrid.querySelector('.mission:not(:disabled)')?.focus();
 }
+
+missionStart.addEventListener('click', () => {
+  if (!selectedMission || !missionPlayable(selectedMission)) return;
+  currentMission = selectedMission;
+  startGame('delivery');
+});
 
 cityPrev.addEventListener('click', () => showMissions(Math.max(1, shownCity - 1)));
 cityNext.addEventListener('click', () => showMissions(Math.min(CITY_COUNT, shownCity + 1)));
@@ -2323,9 +2360,10 @@ function animate(timestamp) {
   let speedEffect = 0; // intensité des traînées : 0 sauf turbo en Défi
   let engineBoosting = false; // garde l'appui sur l'accélérateur pour le changement de piste moteur
 
-  // Écran Moto ouvert : la ville n'est plus dessinée (canvas #game caché, fond bleu foncé) ; seul l'aperçu de la
-  // moto (garage.js, son propre renderer) tourne. Le survol et la circulation reprennent à la fermeture.
-  if (document.body.classList.contains('in-garage')) {
+  // Écran Moto ou Livraison ouvert : la ville n'est plus dessinée (canvas #game caché, fond bleu foncé) ; sur
+  // l'écran Moto seul l'aperçu de la moto (garage.js, son propre renderer) tourne. Le survol et la circulation
+  // reprennent à la fermeture.
+  if (document.body.classList.contains('in-garage') || document.body.classList.contains('in-missions')) {
     applySpeedEffect(delta, 0);
     requestAnimationFrame(animate);
     return;
@@ -2787,6 +2825,8 @@ if (import.meta.env.DEV) {
   // Aide au réglage du décor des circuits : permet de vérifier que la map sauvegardée est bien rejouée.
   window.__gameDebug = () => ({
     mode: gameMode,
+    speedKmh: Math.round(speed * 3.6),
+    speedLimitKmh: Math.round(speedLimit * 3.6),
     cinematic: circuitCinematic
       ? {
           time: Math.round(circuitCinematic.time * 100) / 100,

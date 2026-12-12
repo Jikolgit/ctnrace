@@ -246,8 +246,14 @@
       </section>
     </div>
     <div id="missions">
-      <!-- Même mise en page que le menu principal : côté gauche libre, panneau à droite -->
-      <aside class="menu-side"></aside>
+      <!-- Même mise en page que le menu principal ; le côté gauche affiche la description de la mission sélectionnée
+           et le bouton Démarrer (le canvas 3D n'est plus dessiné pendant cet écran) -->
+      <aside class="menu-side">
+        <div class="mission-info">
+          <p id="mission-description">Description de la mission 1</p>
+          <button id="mission-start" class="go-button" type="button" disabled>Démarrer</button>
+        </div>
+      </aside>
       <section class="menu-main">
         <header class="menu-top">
           <h1 class="title">Livraison</h1>
