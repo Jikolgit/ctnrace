@@ -21,8 +21,9 @@ export const missionInCity = (n) => ((n - 1) % MISSIONS_PER_CITY) + 1;
 // demande plusieurs allers-retours au point de chargement. (Plus tard : motos à débloquer, plus grandes.)
 export const BIKE_CAPACITY = 3;
 
-// Contenu des missions. pickup (facultatif) : point de chargement où l'on prend les produits avant de
-// pouvoir livrer (sans pickup, les produits sont déjà chargés au départ : mission 1, l'introduction).
+// Contenu des missions. description (facultatif) : texte affiché dans le panneau de description du menu Missions.
+// pickup (facultatif) : point de chargement où l'on prend les produits avant de pouvoir livrer
+// (sans pickup, les produits sont déjà chargés au départ).
 // timeLimit (facultatif) : délai en secondes pour tout livrer, sinon Game Over.
 // Chaque point (chargement ou livraison) est au bord d'une rue de deliveryMap.js :
 //  - road : nom de la rue ; at : position le long de la rue (y pour une rue verticale, x pour une horizontale) ;
@@ -30,10 +31,10 @@ export const BIKE_CAPACITY = 3;
 // Garder les points à une vingtaine de mètres au moins des carrefours (place pour freiner).
 const CITY_1_MISSIONS = [
   {
-    // Mission 1 (introduction) : les 2 produits sont déjà chargés au départ
+    // Mission 1 (tutoriel) : un seul colis déjà chargé, à livrer d'un point A à un point B.
+    description: 'Un nouveau Job',
     deliveries: [
-      { name: 'Ferrari Lounge', road: 'Rue 1520', at: 392, side: -1 }, // entre Rue 1614 et la ruelle
-      { name: 'Hôtel Mavilla', road: 'Rue 1402', at: 405, side: -1 },
+      { name: 'Ferrari Lounge', road: 'Rue 1520', at: 392, side: -1 }, // point de livraison du tutoriel
     ],
   },
   {
