@@ -6,6 +6,30 @@ body {
   background: #000;
 }
 
+/* Le texte du jeu ne se sélectionne pas et ne constitue jamais une cible de clic indépendante.
+   Les boutons parents restent interactifs, y compris quand le joueur clique directement sur leur texte. */
+body,
+body * {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#menu .mode-tile > *,
+#missions .mission > *,
+#circuits .circuit-card > *,
+#dialogue-box .dialogue-character-wrap,
+#dialogue-box #dialogue-text,
+#dialogue-box .dialogue-next,
+#info-popup > * {
+  pointer-events: none;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 #hud {
   position: fixed;
   top: 16px;
@@ -354,6 +378,12 @@ body {
 
 #menu .mode-tile.challenge {
   background: radial-gradient(circle at 50% 40%, #5cc0ff 0%, #1d8cff 55%, #0f66dc 100%);
+}
+
+#menu .mode-tile.challenge:disabled {
+  cursor: not-allowed;
+  filter: grayscale(0.65);
+  opacity: 0.55;
 }
 
 #menu .mode-tile.bike {
@@ -1380,6 +1410,96 @@ body.delivery #hud #money {
 #notice[hidden],
 body.in-menu #notice {
   display: none;
+}
+
+/* Les anciennes bulles d'aide sont remplacées par la boîte INFO. */
+#start-hint {
+  display: none !important;
+}
+
+/* Information importante : descend du haut vers le centre, puis remonte au clic ou après cinq secondes. */
+#info-popup {
+  position: fixed;
+  z-index: 40;
+  top: 12%;
+  left: 50%;
+  width: min(225px, calc(100vw - 32px));
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  border: 1px solid #222;
+  border-radius: 9px;
+  background: #d8d8d8;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.45), 0 12px 28px rgba(0, 0, 0, 0.35);
+  color: #202020;
+  cursor: pointer;
+  text-align: center;
+}
+
+#info-popup[hidden],
+body.in-menu #info-popup {
+  display: none;
+}
+
+#info-popup.info-popup-visible {
+  animation: info-popup-enter 0.45s cubic-bezier(0.2, 0.85, 0.35, 1) both;
+}
+
+#info-popup.info-popup-hiding {
+  animation: info-popup-exit 0.42s ease-in both;
+  pointer-events: none;
+}
+
+.info-popup-title {
+  padding: 5px 8px 4px;
+  background: #4a4a4a;
+  color: #fff;
+  font: 700 12px/1 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+}
+
+.info-popup-progress {
+  height: 3px;
+  background: transparent;
+}
+
+.info-popup-progress span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #fff;
+  transform-origin: left center;
+}
+
+#info-popup.info-popup-visible .info-popup-progress span {
+  animation: info-popup-countdown 5s linear forwards;
+}
+
+.info-popup-message {
+  min-height: 70px;
+  padding: 15px 12px;
+  box-sizing: border-box;
+  font: 600 clamp(18px, 2.2vw, 30px) / 1.35 system-ui, sans-serif;
+}
+
+@keyframes info-popup-enter {
+  from { transform: translate(-50%, -120vh); }
+  to { transform: translate(-50%, -50%); }
+}
+
+@keyframes info-popup-exit {
+  from { transform: translate(-50%, -50%); }
+  to { transform: translate(-50%, -120vh); }
+}
+
+@keyframes info-popup-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@media (max-width: 600px) {
+  .info-popup-message {
+    font-size: clamp(14px, 4vw, 19px);
+  }
 }
 
 /* Délai de la mission (Livraison) : en haut au centre */

@@ -1,17 +1,13 @@
 // Données des missions du mode Livraison (sans navigateur ni stockage : lues aussi par l'interface admin et le
 // serveur, via gameSettings.js). La progression et les réglages appliqués sont dans missions.js.
 
-// Les missions se font dans plusieurs villes (CITY_COUNT), MISSIONS_PER_CITY chacune. Numérotation globale :
-// missions 1 à 10 = ville 1, 11 à 20 = ville 2, etc. (affichées 1 à 10 dans chaque ville). La progression suit
-// cet ordre : la ville 2 s'ouvre quand la dernière mission de la ville 1 est terminée. Chaque ville se joue sur
-// une carte (MAP_OF_CITY, deliveryMap.js) : la ville 1 sur la carte 1 (Ségbeya / Kpondehou), la ville 2 sur la
-// carte 2 (Cotonou et sa lagune). La ville 3 utilise la carte 3 (Cadjehoun, Haie Vive et Port de Cotonou).
-export const CITY_COUNT = 3;
-export const MISSIONS_PER_CITY = 10;
+// Les six missions narratives se déroulent à Cotonou, sur la carte 1.
+export const CITY_COUNT = 1;
+export const MISSIONS_PER_CITY = 6;
 export const MISSION_COUNT = CITY_COUNT * MISSIONS_PER_CITY;
 export const cityName = (city) => `Ville ${city}`;
 // Carte (deliveryMap.js) sur laquelle se joue chaque ville
-const MAP_OF_CITY = { 1: 1, 2: 2, 3: 3 };
+const MAP_OF_CITY = { 1: 1 };
 export const cityMapNumber = (city) => MAP_OF_CITY[city] ?? 1;
 // Ville d'une mission (numéro global) et son numéro dans la ville
 export const missionCity = (n) => Math.ceil(n / MISSIONS_PER_CITY);
@@ -35,16 +31,16 @@ const CITY_1_MISSIONS = [
     // Mission 1 (tutoriel) : un seul colis déjà chargé, à livrer d'un point A à un point B.
     title: 'Un nouveau Job',
     description:
-      "Dossou cherche du travail pour subvenir à ses besoins. Grâce à Tonton Koffi, il rencontre Mr ADJOVI, un commerçant qui lui confie sa première mission : livrer un colis à un client dans Cotonou. C'est le début de sa nouvelle activité de livreur.",
+      "Dossou cherche du travail pour subvenir à ses besoins et régler ses dettes. Grâce à Tonton Koffi, son mécanicien, il rencontre Mr ADJOVI, un commerçant qui lui confie sa première mission : livrer un colis à un client dans Cotonou. C'est le début de sa nouvelle activité de livreur.",
     deliveries: [
       { name: 'Ferrari Lounge', road: 'Rue 1520', at: 392, side: -1 }, // point de livraison du tutoriel
     ],
   },
   {
     // Mission 2 : charger deux produits au Marché Dantokpa, puis les livrer dans le quartier
-    title: 'Une rencontre inattendue',
+    title: 'Prendre ses marques',
     description:
-      "Dossou poursuit son activité de livreur et reçoit une nouvelle mission de Mr ADJOVI : effectuer deux livraisons à des clients différents dans Cotonou. Mais cette tournée lui réserve une surprise : une rencontre inattendue avec une personne de son passé qui pourrait bien lui ouvrir de nouvelles possibilités.",
+      "Après sa première expérience, Dossou poursuit son travail de livreur. Il commence à prendre ses marques et reçoit deux nouvelles courses de livraison dans Cotonou.",
     pickup: { name: 'Marché Dantokpa', road: 'Rue Bel Air', at: 470, side: -1 },
     deliveries: [
       { name: 'Nora Hôtel', road: 'Rue 1650', at: 200, side: 1 },
@@ -52,116 +48,59 @@ const CITY_1_MISSIONS = [
     ],
   },
   {
-    // Mission 3 : 4 produits pour une moto de 3 places : un second passage à l'entrepôt est nécessaire
+    // Mission 3 : la tournée qui permet à Dossou de retrouver Junior.
+    title: "Ami d'enfance",
+    description:
+      "Alors qu'il poursuit son activité, Dossou fait une rencontre inattendue avec une vieille connaissance.",
     pickup: { name: 'Entrepôt Ségbeya', road: 'Rue 1310', at: 300, side: 1 },
     deliveries: [
       { name: 'Pharmacie Senade', road: 'Rue 1614', at: 360, side: -1 },
       { name: 'École Kpondehou', road: 'Rue 1460', at: 190, side: -1 },
-      { name: 'Boulangerie Ayelawadje', road: 'Rue 1180', at: 320, side: 1 },
-      { name: 'Résidence Royale', road: 'Rue 1660', at: 450, side: 1 },
     ],
   },
-  null, // mission 4 : pas encore écrite (reprend la mission 1)
   {
-    // Mission 5 : 1 produit urgent, chargé au Marché Dantokpa et livré à Akpakpa en moins de 2 minutes
+    // Mission 4 : Dossou continue ses livraisons sans participer aux courses.
+    title: 'Optimiste',
+    description:
+      "Malgré la proposition de Junior, Dossou décide de rester concentré sur son travail de livreur, convaincu qu'il arrivera à s'en sortir avec son petit boulot.",
     pickup: { name: 'Marché Dantokpa', road: 'Rue Bel Air', at: 470, side: -1 },
-    deliveries: [{ name: 'Akpakpa', road: 'Rue 1180', at: 440, side: -1 }],
-    timeLimit: 120,
+    deliveries: [
+      { name: 'Akpakpa', road: 'Rue 1180', at: 440, side: -1 },
+      { name: 'Ferrari Lounge', road: 'Rue 1520', at: 392, side: -1 },
+      { name: 'Boulangerie Ayelawadje', road: 'Rue 1180', at: 320, side: 1 },
+    ],
+  },
+  {
+    // Mission 5 : la rencontre avec Baba intervient après la dernière livraison.
+    title: 'La dette',
+    description:
+      "Pendant ses livraisons, Dossou tombe sur une personne qu'il aurait préféré éviter. Cette rencontre va lui rappeler l'urgence de sa situation financière.",
+    pickup: { name: 'Marché Dantokpa', road: 'Rue Bel Air', at: 470, side: -1 },
+    deliveries: [
+      { name: 'Nora Hôtel', road: 'Rue 1650', at: 200, side: 1 },
+      { name: 'Boutique Kpondehou', road: 'Rue 1460', at: 300, side: 1 },
+    ],
+  },
+  {
+    // Mission 6 : après Baba, Dossou accepte finalement la proposition de Junior.
+    title: 'Contraintes',
+    description:
+      "Après sa rencontre avec Baba et face à la pression liée à sa dette, Dossou finit par reconsidérer la proposition de Junior. Pour gagner rapidement de l'argent et faire face à ses obligations, il décide de reprendre contact avec lui afin de discuter des opportunités qu'il lui avait proposées.",
+    objective: { name: 'Junior', road: 'Rue 1660', at: 450, side: 1 },
+    deliveries: [],
   },
 ];
 
+export const MISSIONS = CITY_1_MISSIONS;
 
-// Ville 2 (carte 2 : Cotonou et sa lagune, voir deliveryMap2.js). Le point de départ est à l'ouest, au carrefour
-// Avenue de Dantokpa × Route de la Lagune. Les deux rives ne communiquent que par les deux ponts.
-const CITY_2_MISSIONS = [
-  {
-    // Mission 1 de la ville 2 (introduction) : 2 produits déjà chargés, livrés sur la rive ouest
-    deliveries: [
-      { name: 'Azalaï Hôtel', road: 'Route de la Lagune (ouest)', at: 290, side: -1 },
-      { name: 'Marché Dantokpa', road: 'Quai ouest', at: 165, side: -1 },
-    ],
-  },
-  {
-    // Mission 2 : charger 3 produits au Marché Dantokpa, puis traverser le pont nord pour livrer sur la rive est
-    pickup: { name: 'Marché Dantokpa', road: 'Quai ouest', at: 165, side: -1 },
-    deliveries: [
-      { name: 'Cosmos Electronic', road: 'Rue 1403', at: 190, side: 1 },
-      { name: 'Pharmacie Senade', road: 'Rue 1407', at: 590, side: -1 },
-      { name: 'Hôtel du Lac', road: 'Rue 1403', at: 475, side: 1 },
-    ],
-  },
-  {
-    // Mission 3 : 4 produits pour une moto de 3 places (deux passages à l'entrepôt), livrés sur les deux rives
-    pickup: { name: 'Entrepôt Dantokpa', road: 'Avenue de Dantokpa', at: 470, side: 1 },
-    deliveries: [
-      { name: 'Boulangerie Aidjedo', road: 'Rue 1385', at: 240, side: -1 },
-      { name: 'École Ségbeya', road: 'Rue 1405', at: 690, side: 1 },
-      { name: 'Pharmacie Senade', road: 'Rue 1407', at: 590, side: -1 },
-      { name: 'Hôtel du Lac', road: 'Rue 1403', at: 475, side: 1 },
-    ],
-  },
-  {
-    // Mission 4 : 1 produit urgent, chargé au Marché Dantokpa et livré à l'Hôtel du Lac, de l'autre côté de la
-    // lagune, en moins de 2 minutes 30
-    pickup: { name: 'Marché Dantokpa', road: 'Quai ouest', at: 165, side: -1 },
-    deliveries: [{ name: 'Hôtel du Lac', road: 'Rue 1403', at: 475, side: 1 }],
-    timeLimit: 150,
-  },
-];
+export const baseMission = (n) => MISSIONS[n - 1] ?? MISSIONS[0];
 
-
- 
-// Ville 3 (carte 3 : Cadjehoun, Haie Vive et Port de Cotonou).
-// Les points sont placés sur les rues du plan docs/carte-ville-3.png.
-const CITY_3_MISSIONS = [
-  {
-    // Mission 1 : deux livraisons dans le quartier du port, produits déjà chargés
-    deliveries: [
-      { name: 'Hôtel Les Orchidées', road: 'Rue 233', at: 220, side: 1 },
-      { name: "Statue de l’Amazone", road: 'Rue 233', at: 340, side: -1 },
-    ],
-  },
-  {
-    // Mission 2 : récupérer les colis près de la place de l'Amazone, puis livrer au nord
-    pickup: { name: 'Entrepôt du Port', road: 'Rue 234', at: 620, side: -1 },
-    deliveries: [
-      { name: 'Cotonou Amazone', road: 'Rue 234', at: 465, side: -1 },
-      { name: 'Hôpital 1', road: 'Rue 901 IA', at: 600, side: -1 },
-      { name: 'Hall des Arts', road: 'Rue 395 Est', at: 840, side: 1 },
-    ],
-  },
-  {
-    // Mission 3 : traversée de Cadjehoun et Haie Vive
-    pickup: { name: 'Majestic Cadjehoun', road: 'Rue 397', at: 115, side: -1 },
-    deliveries: [
-      { name: 'Sprinkles 365', road: 'Route de l’Aéroport', at: 115, side: -1 },
-      { name: 'DEI', road: 'Rue 397', at: 225, side: -1 },
-      { name: 'Hôpital 2', road: 'Rue 238', at: 700, side: 1 },
-      { name: 'Hôtel Les Orchidées', road: 'Rue 233', at: 220, side: 1 },
-    ],
-  },
-];
-
-// Missions écrites de chaque ville, complétées par des « null » jusqu'à MISSIONS_PER_CITY (cases pas encore écrites)
-const padCity = (list) => [...list, ...Array(MISSIONS_PER_CITY - list.length).fill(null)];
-export const MISSIONS = [...padCity(CITY_1_MISSIONS), ...padCity(CITY_2_MISSIONS), ...padCity(CITY_3_MISSIONS)];
-
-// Mission écrite n. Une mission pas encore écrite reprend la première mission de sa ville (l'introduction), et
-// une ville sans aucune mission écrite (la ville 3) reprend la mission 1 de la ville 1
-const firstOfCity = (city) => MISSIONS[(city - 1) * MISSIONS_PER_CITY] ?? MISSIONS[0];
-export const baseMission = (n) => MISSIONS[n - 1] ?? firstOfCity(missionCity(n));
-
-// Réglages modifiables dans l'interface admin (gameSettings.js, réglage « missions ») : gain par produit livré
-// (DEFAULT_REWARD), point de chargement des missions sans le leur quand l'admin demande d'aller chercher les
-// produits (defaultPickup, propre à chaque ville), et réserve de points de livraison de la ville (deliveryPool) :
-// tous ceux de ses missions écrites, sans doublon, pour compléter une mission dont l'admin augmente le nombre de
-// livraisons.
+// Réglages modifiables dans l'interface admin (gameSettings.js, réglage « missions ») : gain par produit livré,
+// point de chargement et réserve de points de livraison de la ville.
 export const DEFAULT_REWARD = 50; // Fric par produit livré
 export const DEFAULT_FUEL_PRICE = 20; // Fric le plein à la station essence
 const DEFAULT_PICKUPS = {
   1: { name: 'Marché Dantokpa', road: 'Rue Bel Air', at: 470, side: -1 },
-  2: CITY_2_MISSIONS[1].pickup,
-  3: CITY_3_MISSIONS[1].pickup,
 };
 export const defaultPickup = (city) => DEFAULT_PICKUPS[city] ?? DEFAULT_PICKUPS[1];
 const poolOf = (city) => [
@@ -172,7 +111,7 @@ const poolOf = (city) => [
       .map((d) => [d.name, d])
   ).values(),
 ];
-// Ville sans mission écrite : la réserve de la ville 1
+// Réserve de points de livraison de Cotonou, sans doublon.
 export const deliveryPool = (city) => {
   const pool = poolOf(city);
   return pool.length ? pool : poolOf(1);

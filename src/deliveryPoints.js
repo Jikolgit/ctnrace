@@ -52,6 +52,7 @@ export function createDeliveryPoints(parent) {
     ['delivery', 0xe8642a, 0x7a2a08],
     ['pickup', 0x2e9e4f, 0x0f4a1f],
     ['fuel', 0x2f7de1, 0x0c2d5c], // station essence
+    ['junior', 0xb35cff, 0x4a147a], // objectif narratif : rejoindre Junior
   ]) {
     looks[kind] = {
       arrow: applyWorldBend(new THREE.MeshStandardMaterial({ color, emissive, roughness: 0.5, metalness: 0 })),

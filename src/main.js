@@ -34,6 +34,8 @@ import {
   BIKE_CAPACITY,
   unlockedMission,
   completeMission,
+  courseUnlocked,
+  unlockCourse,
   missionData,
   missionEnabled,
   missionPlayable,
@@ -59,6 +61,8 @@ import { createSpeedLines } from './speedLines.js';
 const canvas = document.getElementById('game');
 const distanceDisplay = document.getElementById('distance');
 const moneyDisplay = document.getElementById('money');
+const infoPopup = document.getElementById('info-popup');
+const infoPopupMessage = document.getElementById('info-popup-message');
 const pauseDistance = document.getElementById('pause-distance');
 const notice = document.getElementById('notice');
 const timerDisplay = document.getElementById('timer');
@@ -96,13 +100,18 @@ const missionSummary = document.getElementById('mission-summary');
 // celle qui ramène vers la route. En Livraison, la moto roule ensuite automatiquement ; en Défi, il faut maintenir
 // l'accélérateur (↑ / ▲).
 // uturn : ajoute « ↓ demi-tour » (demi-tour possible depuis le trottoir)
+let startInfoTimer = 0;
 function showStartHint(side, verb, uturn = false) {
-  const left = side > 0;
-  const gasHint = gameMode === 'delivery' ? '' : ` puis <span class="key-keyboard">↑</span><span class="key-touch">▲</span>`;
-  startHint.innerHTML = `Appuie sur <span class="key-keyboard">${left ? '←' : '→'}</span><span class="key-touch">${
-    left ? '◀' : '▶'}</span>${gasHint} pour ${verb}${
-    uturn ? ' · <span class="key-keyboard">↓</span><span class="key-touch">▼</span> demi-tour' : ''}<span class="key-keyboard"> · R regarder derrière</span>`;
-  startHint.hidden = false;
+  const arrow = side > 0 ? '←' : '→';
+  const gasHint = gameMode === 'delivery' ? '' : ' puis ↑';
+  const uturnHint = uturn ? ' · ↓ demi-tour' : '';
+  const message = `Appui ${arrow}${gasHint} pour ${verb}${uturnHint}`;
+  startHint.hidden = true;
+  clearTimeout(startInfoTimer);
+  // Si un dialogue est encore ouvert, la boîte apparaît juste après sa fin.
+  startInfoTimer = setTimeout(() => {
+    if (!dialogueActive && !gameOver && !inMenu) showInfoPopup(message);
+  }, 0);
 }
 const menuButton = document.getElementById('to-menu');
 
@@ -1306,10 +1315,13 @@ function endGame(reason = '') {
 }
 
 function restart() {
+  hideInfoPopup();
+  clearTimeout(startInfoTimer);
   clearInterval(dialogueTypingTimer);
   dialogueTyping = false;
   dialogueActive = false;
   dialogueEndsMission = false;
+  dialogueCompletion = null;
   dialogueIndex = 0;
   dialogueBox.hidden = true;
   document.body.classList.remove('dialogue-active');
@@ -1530,19 +1542,49 @@ function startGame(mode) {
   if (delivery) startDeliveryDialogue();
 }
 
-// Tous les produits livrés : mission réussie, la suivante est débloquée
-function finishMission() {
-  gameOver = true; // fige la partie (Entrée relance la mission, comme après un Game Over)
+function finalizeFinishedMission() {
+  gameOver = true;
   guide?.setObjectives([]); // plus d'objectif : la ligne disparaît
   completeMission(currentMission);
   const { deliveries, reward } = missionData(currentMission);
   const total = deliveries.length;
   missionSummary.textContent = `${total} produits livrés en ${Math.floor(distance)} m : +${formatFric(total * reward)} Fric.`;
-  missionPanel.hidden = currentMission === 2;
+  if (currentMission === 6) {
+    unlockCourse();
+    updateCourseAccess();
+  }
+  missionPanel.hidden = false;
   startHint.hidden = true;
   updateArrows();
-  if (currentMission === 2) startDeliveryEndDialogue();
-  else document.getElementById('complete-missions').focus();
+  document.getElementById('complete-missions').focus();
+}
+
+// Tous les produits livrés : la mission est validée immédiatement ou après sa scène de fin.
+function finishMission() {
+  gameOver = true; // fige la partie pendant l'éventuel dialogue de fin
+  guide?.setObjectives([]);
+  const hasEndDialogue = Boolean(DELIVERY_DIALOGUES[currentMission]?.end);
+  if (hasEndDialogue) {
+    missionPanel.hidden = true;
+    startHint.hidden = true;
+    updateArrows();
+    startDeliveryEndDialogue(finalizeFinishedMission);
+  } else {
+    finalizeFinishedMission();
+  }
+}
+
+function activateJuniorObjective() {
+  const objective = missionData(currentMission).objective;
+  if (currentMission !== 6 || !objective || !deliveryPoints) return;
+  deliveryPoints.reset([objective], 'junior');
+  guide?.setObjectives([]);
+  showStartHint(parkedSide, 'rejoindre Junior');
+  showNotice('Rejoins Junior à l’autre bout de la ville.');
+}
+
+function completeMissionAfterDialogue() {
+  finalizeFinishedMission();
 }
 
 document.getElementById('complete-missions').addEventListener('click', () => {
@@ -1616,8 +1658,7 @@ volumeSlider.addEventListener('input', () => {
 });
 
 // Écran des missions (Livraison) : une case par mission, seules les missions débloquées sont jouables.
-// Un clic choisit la mission (description à gauche) ; le bouton Démarrer lance la partie. Pour l'instant, chaque
-// mission lance la même partie libre dans le réseau de rues.
+// Un clic choisit la mission (description à gauche) ; le bouton Démarrer lance la mission narrative sélectionnée.
 const missionGrid = document.querySelector('#missions .grid');
 const missionTitle = document.getElementById('mission-title');
 const missionDescription = document.getElementById('mission-description');
@@ -1637,6 +1678,7 @@ let dialogueTyping = false;
 let dialogueTypingTimer = 0;
 let activeDialogue = null;
 let dialogueEndsMission = false;
+let dialogueCompletion = null;
 const DELIVERY_DIALOGUES = {
   1: {
     name: 'Mr ADJOVI',
@@ -1658,6 +1700,8 @@ const DELIVERY_DIALOGUES = {
         "Dépêche-toi et ne te trompe pas d'adresse.",
       ],
     },
+  },
+  3: {
     end: {
       name: 'Junior',
       portrait: '/junior_mini.webp',
@@ -1665,15 +1709,86 @@ const DELIVERY_DIALOGUES = {
         'Super, mon colis !',
         'Mais attendez une minute...',
         "J'ai l'impression de vous connaître.",
-        "Vous connaissez le quartier de Sègbèya ? Moi aussi, j'ai passé mon enfance là-bas.",
+        'Vous connaissez le quartier de Sègbèya ?',
+        "Moi aussi, j'ai passé mon enfance là-bas.",
         "C'est juste que votre tête me rappelle des souvenirs.",
         "Dossou, c'est toi, Dossou ?",
         "Oui, c'est bien toi ! Moi, c'est Junior. On était voisins.",
         'Waouh, quelle surprise ! Cotonou est vraiment petit.',
         "Je crois que ça doit faire dix ans qu'on a quitté le quartier. Bref, tu deviens quoi dans ce pays ?",
         "OK, je vois. Tu fais des livraisons pour te dépanner... Ce n'est pas mal.",
-        'Moi, je suis dans le business.',
-        "Si tu as besoin d'arrondir tes fins de mois, n'hésite pas à me voir. Je peux te brancher sur quelques plans.",
+        'Moi, je suis dans les business.',
+        "Actuellement, je suis sur des plans juteux.",
+        "Ton job est super, mais crois-moi, tu n'iras nulle part avec ça.",
+        'Rejoins-moi pour te faire du VRAI CASH !',
+        "Quoi ? T'es pas intéressé ?",
+        'Tu es sûr de toi ?',
+        "Tu crois vraiment t'en sortir avec ton boulot de livreur ?",
+        'MDR, bonne chance alors.',
+        "Mais si tu changes d'avis, n'hésite pas à me faire signe.",
+      ],
+    },
+  },
+  4: {
+    start: {
+      name: 'Mr ADJOVI',
+      portrait: '/adjovi_mini.webp',
+      lines: [
+        "Tu commences à maîtriser le boulot, c'est bien.",
+        "Tu n'as plus besoin que je te dise quoi faire.",
+        "Désormais, tu iras directement chercher les colis à livrer dans mes boutiques.",
+      ],
+    },
+  },
+  5: {
+    end: {
+      name: 'Baba',
+      portrait: null,
+      lines: [
+        "Ah, mon petit Dossou, c'est bien toi ?",
+        'Ça fait longtemps.',
+        'Et les parents, ils vont bien ?',
+        "D'accord... Je t'ai cherché partout.",
+        "Alors, qu'est-ce que tu fais de ta vie ?",
+        'Quoi ? Tu es livreur ?',
+        "Après tout ce temps passé sur les bancs, tu n'as pas pu trouver mieux à faire que ça ?",
+        "C'est dommage...",
+        "Mais bon, c'est la vie.",
+        "On n'a pas toujours ce que l'on veut.",
+        "Mais tomber sur toi aujourd'hui, c'est quelque chose que je voulais depuis un moment.",
+        'Alors, et mon argent ? Quand est-ce que tu vas me rembourser ?',
+        "Quoi ? Tu as commencé ce job il y a quelques jours ?",
+        "Et alors ? Où est mon problème ?",
+        "Tu n'as pas assez d'argent ?",
+        "Je m'en fous !",
+        'Débrouille-toi pour me trouver mon argent.',
+        "Sinon, notre prochaine rencontre ne sera pas aussi amicale.",
+      ],
+    },
+  },
+  6: {
+    start: {
+      name: 'Junior',
+      portrait: '/junior_mini.webp',
+      lines: [
+        'Allô !',
+        'Dossou, comment tu vas ?',
+        'Tu veux me voir ?',
+        "OK, pas de souci, je t'attends. Je suis à l'autre bout de la ville.",
+      ],
+    },
+    end: {
+      name: 'Junior',
+      portrait: '/junior_mini.webp',
+      lines: [
+        'Alors, on dit quoi ?',
+        'Quoi ?',
+        'Tu veux que je te branche dans mes business ?',
+        "MDR ! Je croyais que tu t'en sortais avec ton job de livreur.",
+        'On dirait que les réalités de la vie sont en train de te rattraper.',
+        'De toute façon, je savais que tu reviendrais.',
+        "Bref, y a pas de souci, on est ensemble.",
+        "Reviens demain soir, j'ai une livraison pour toi.",
       ],
     },
   },
@@ -1688,17 +1803,21 @@ function showNextDialogue() {
     dialogueActive = false;
     activeDialogue = null;
     const showMissionPanel = dialogueEndsMission;
+    const onComplete = dialogueCompletion;
     dialogueEndsMission = false;
+    dialogueCompletion = null;
     dialogueBox.hidden = true;
     document.body.classList.remove('dialogue-active');
     if (showMissionPanel) {
       missionPanel.hidden = false;
       document.getElementById('complete-missions').focus();
     }
+    onComplete?.();
     return;
   }
   dialogueName.textContent = dialogue.name;
-  dialoguePortrait.src = dialogue.portrait;
+  dialoguePortrait.hidden = !dialogue.portrait;
+  if (dialogue.portrait) dialoguePortrait.src = dialogue.portrait;
   const line = dialogue.lines[dialogueIndex++];
   let character = 0;
   dialogueText.textContent = '';
@@ -1719,19 +1838,23 @@ function skipDeliveryDialogue() {
   dialogueActive = false;
   activeDialogue = null;
   const showMissionPanel = dialogueEndsMission;
+  const onComplete = dialogueCompletion;
   dialogueEndsMission = false;
+  dialogueCompletion = null;
   dialogueBox.hidden = true;
   document.body.classList.remove('dialogue-active');
   if (showMissionPanel) {
     missionPanel.hidden = false;
     document.getElementById('complete-missions').focus();
   }
+  onComplete?.();
 }
 
-function startDialogue(dialogue, endsMission = false) {
+function startDialogue(dialogue, endsMission = false, onComplete = null) {
   if (!dialogue) return false;
   activeDialogue = dialogue;
   dialogueEndsMission = endsMission;
+  dialogueCompletion = onComplete;
   dialogueIndex = 0;
   dialogueActive = true;
   dialogueBox.hidden = false;
@@ -1745,12 +1868,25 @@ function startDeliveryDialogue() {
     ? DELIVERY_DIALOGUES[1]
     : currentMission === 2
       ? DELIVERY_DIALOGUES[2].start
-      : null;
-  return startDialogue(dialogue);
+      : currentMission === 4
+        ? DELIVERY_DIALOGUES[4].start
+        : currentMission === 6
+          ? DELIVERY_DIALOGUES[6].start
+          : null;
+  const onComplete =
+    currentMission === 1
+      ? () => showInfoPopup('Appui ← pour aller sur la voie')
+      : currentMission === 2 || currentMission === 4
+        ? () => showStartHint(parkedSide, 'partir')
+        : currentMission === 6
+          ? activateJuniorObjective
+        : null;
+  return startDialogue(dialogue, false, onComplete);
 }
 
-function startDeliveryEndDialogue() {
-  return startDialogue(currentMission === 2 ? DELIVERY_DIALOGUES[2].end : null, true);
+function startDeliveryEndDialogue(onComplete = null) {
+  const dialogue = DELIVERY_DIALOGUES[currentMission]?.end ?? null;
+  return startDialogue(dialogue, Boolean(dialogue), onComplete);
 }
 
 dialogueBox.addEventListener('click', () => {
@@ -1879,6 +2015,10 @@ function selectCircuit(circuit) {
 }
 
 function showCircuits() {
+  if (!courseUnlocked()) {
+    showNotice('Le mode Course sera débloqué après la mission 6.');
+    return;
+  }
   if (!circuitList.children.length) {
     for (const circuit of CIRCUITS) {
       const card = document.createElement('button');
@@ -1901,8 +2041,17 @@ document.getElementById('circuits-back').addEventListener('click', () => {
 });
 
 document.getElementById('circuit-go').addEventListener('click', () => {
+  if (!courseUnlocked()) return;
   startGame('challenge');
 });
+
+function updateCourseAccess() {
+  const unlocked = courseUnlocked();
+  challengeButton.disabled = !unlocked;
+  challengeButton.setAttribute('aria-disabled', String(!unlocked));
+  challengeButton.title = unlocked ? '' : 'Débloqué après la mission 6';
+}
+updateCourseAccess();
 
 // Solde de Fric affiché en haut du menu et de la Boutique. Depuis octobre 2026 (demande de l'utilisateur), les Fric
 // sont l'argent gagné en livrant (wallet.js, gardé sur l'appareil) : voir showMoney
@@ -2327,6 +2476,39 @@ function showNotice(text) {
   }, 2500);
 }
 
+let infoPopupTimeout = 0;
+let infoPopupHideTimer = 0;
+function hideInfoPopup() {
+  clearTimeout(infoPopupTimeout);
+  clearTimeout(infoPopupHideTimer);
+  if (infoPopup.hidden) return;
+  infoPopup.classList.remove('info-popup-visible');
+  infoPopup.classList.add('info-popup-hiding');
+  infoPopupHideTimer = setTimeout(() => {
+    infoPopup.hidden = true;
+    infoPopup.classList.remove('info-popup-hiding');
+  }, 420);
+}
+
+function showInfoPopup(text) {
+  clearTimeout(infoPopupTimeout);
+  clearTimeout(infoPopupHideTimer);
+  infoPopupMessage.textContent = text;
+  infoPopup.hidden = false;
+  infoPopup.classList.remove('info-popup-hiding');
+  // Relance l'animation d'entrée et la barre des cinq secondes à chaque nouvelle information.
+  void infoPopup.offsetWidth;
+  infoPopup.classList.add('info-popup-visible');
+  infoPopupTimeout = setTimeout(hideInfoPopup, 5000);
+}
+
+infoPopup.addEventListener('click', hideInfoPopup);
+infoPopup.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  hideInfoPopup();
+});
+
 // Délai de la mission (Livraison, timeLimit dans missions.js) : chronomètre en haut au centre ; à 0, Game Over.
 // Il démarre quand la moto quitte le trottoir pour la première fois.
 let timeLeft = null; // secondes restantes, ou null si la mission n'a pas de délai
@@ -2592,7 +2774,7 @@ function animate(timestamp) {
       speed = Math.max(0, speed - DELIVERY_BRAKE * delta);
       if (speed === 0) {
         deliveryState = 'unloading';
-        stopDuration = stopKind === 'fuel' ? REFUEL_TIME : UNLOAD_TIME;
+        stopDuration = stopKind === 'fuel' ? REFUEL_TIME : stopKind === 'junior' ? 0.8 : UNLOAD_TIME;
         unloadTimer = stopDuration;
         fuelAtStop = fuel;
         unloadingLevel.style.transform = 'scaleX(1)';
@@ -2601,13 +2783,15 @@ function animate(timestamp) {
     } else if (deliveryState === 'unloading') {
       throttle = 0;
       unloadTimer = Math.max(0, unloadTimer - delta);
-      unloadingLevel.style.transform = `scaleX(${unloadTimer / stopDuration})`;
-      // Station essence : la jauge se remplit pendant le plein
-      if (stopKind === 'fuel') setFuel(fuelAtStop + (FUEL_MAX - fuelAtStop) * (1 - unloadTimer / stopDuration));
-      if (unloadTimer === 0) {
-        deliveryState = null;
-        unloadingPanel.hidden = true;
-        if (stopKind === 'fuel') {
+        unloadingLevel.style.transform = `scaleX(${unloadTimer / stopDuration})`;
+        // Station essence : la jauge se remplit pendant le plein
+        if (stopKind === 'fuel') setFuel(fuelAtStop + (FUEL_MAX - fuelAtStop) * (1 - unloadTimer / stopDuration));
+        if (unloadTimer === 0) {
+          deliveryState = null;
+          unloadingPanel.hidden = true;
+          if (stopKind === 'junior') {
+            startDeliveryEndDialogue(completeMissionAfterDialogue);
+          } else if (stopKind === 'fuel') {
           setFuel(FUEL_MAX);
           showStartHint(parkedSide, 'repartir', canParkedUturn());
         } else if (stopKind === 'pickup') {
@@ -2808,7 +2992,8 @@ function animate(timestamp) {
       const hit = deliveryPoints.update(gameTime, minimapPoint.x, minimapPoint.z);
       if (hit >= 0 && started && !deliveryState) {
         stopKind = deliveryPoints.kindOf(hit);
-        unloadingLabel.textContent = stopKind === 'pickup' ? 'Chargement en cours' : 'Livraison en cours';
+        unloadingLabel.textContent =
+          stopKind === 'pickup' ? 'Chargement en cours' : stopKind === 'junior' ? 'Rencontre en cours' : 'Livraison en cours';
         deliveryPoints.remove(hit);
         refreshGuide(); // vers l'objectif suivant
         deliveryState = 'braking';
@@ -2851,8 +3036,10 @@ function animate(timestamp) {
         traffic.reset(minimapPoint.x, minimapPoint.z);
       }
       if (traffic) {
-        traffic.update(delta, minimapPoint.x, minimapPoint.z);
-        if (traffic.hits(minimapPoint.x, minimapPoint.z)) endGame('Accident !');
+        // Tant que la moto est garée sur le trottoir, elle ne bloque pas la circulation
+        // et ne peut pas provoquer d'accident avec les voitures qui passent.
+        traffic.update(delta, minimapPoint.x, minimapPoint.z, false, started);
+        if (started && traffic.hits(minimapPoint.x, minimapPoint.z)) endGame('Accident !');
       }
     }
 

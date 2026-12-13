@@ -42,6 +42,7 @@ const readLocal = () => {
   };
   return {
     unlockedMission: parseInt(get(SAVE_KEYS.unlockedMission), 10) || 1,
+    courseUnlocked: get(SAVE_KEYS.courseUnlocked) === 'true',
     bike: get(SAVE_KEYS.bike),
     money: parseInt(get(SAVE_KEYS.money), 10) || 0,
   };
@@ -139,11 +140,13 @@ export function startCloudSave(onRestore, onFric, onAccount) {
         const local = readLocal();
         const restored = {
           unlockedMission: Math.max(local.unlockedMission, cloud.unlockedMission ?? 1),
+          courseUnlocked: local.courseUnlocked || Boolean(cloud.courseUnlocked),
           bike: cloud.bike ?? local.bike,
           money: cloud.money ?? local.money,
         };
         try {
           localStorage.setItem(SAVE_KEYS.unlockedMission, String(restored.unlockedMission));
+          if (restored.courseUnlocked) localStorage.setItem(SAVE_KEYS.courseUnlocked, 'true');
           if (restored.bike) localStorage.setItem(SAVE_KEYS.bike, restored.bike);
           localStorage.setItem(SAVE_KEYS.money, String(restored.money));
         } catch {

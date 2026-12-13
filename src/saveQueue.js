@@ -5,6 +5,7 @@
 // Clés localStorage des données sauvegardées
 export const SAVE_KEYS = {
   unlockedMission: 'ctnRacer.unlockedMission',
+  courseUnlocked: 'ctnRacer.courseUnlocked',
   bike: 'ctnrace-bike',
   money: 'ctnrace-money',
 };

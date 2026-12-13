@@ -200,11 +200,12 @@ export function createTraffic(parent, models, graph) {
     return false;
   }
 
-  // px, py : position de la moto sur la carte. ghost : pas de moto (fond du menu) : (px, py) ne sert qu'à garder
-  // les voitures autour de ce point, elles ne s'y arrêtent pas
+  // px, py : position de la moto sur la carte. ghost : pas de moto (fond du menu) :
+  // (px, py) ne sert qu'à garder les voitures autour de ce point, elles ne s'y arrêtent pas.
+  // solid : la moto est sur la chaussée et peut être un obstacle pour les voitures.
   let playerSolid = true;
-  function update(delta, px, py, ghost = false) {
-    playerSolid = !ghost;
+  function update(delta, px, py, ghost = false, solid = true) {
+    playerSolid = !ghost && solid;
     for (const car of cars) {
       if (!car.node) {
         spawn(car, px, py, SPAWN_MIN, SPAWN_MAX);

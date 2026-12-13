@@ -19,6 +19,7 @@ export {
 } from './missionData.js';
 
 const STORAGE_KEY = SAVE_KEYS.unlockedMission;
+const COURSE_STORAGE_KEY = SAVE_KEYS.courseUnlocked;
 
 // Réglages de l'admin pour la mission n
 const missionSettings = (n) => settings.missions[n - 1];
@@ -26,7 +27,7 @@ const missionSettings = (n) => settings.missions[n - 1];
 // Mission désactivée dans l'admin : affichée « indisponible », non jouable, sautée par la progression
 export const missionEnabled = (n) => missionSettings(n).enabled;
 
-// Mission n telle qu'elle se joue : { pickup, deliveries, reward, fuelPrice, timeLimit }.
+// Mission n telle qu'elle se joue : { title, description, objective, pickup, deliveries, reward, fuelPrice, timeLimit }.
 //  - deliveries : les N premiers points de la mission (N choisi dans l'admin), complétés si besoin par d'autres
 //    points connus de la ville (deliveryPool, sans doublon) ;
 //  - pickup : point de chargement si l'admin demande d'aller chercher les produits (celui de la mission, sinon
@@ -36,9 +37,10 @@ export function missionData(n) {
   const base = baseMission(n);
   const config = missionSettings(n);
   const city = missionCity(n);
-  // La première mission de la ville 1 est un tutoriel fixe : un seul colis et une seule destination.
-  // Les réglages admin ne doivent pas lui réajouter des livraisons.
-  const deliveryCount = n === 1 || n === 2 ? base.deliveries.length : config.deliveries;
+  // Les six missions narratives ont des objectifs fixes : 1, 2, 2, 3, 2 et 0 livraison.
+  // Les réglages admin ne doivent pas modifier ces objectifs.
+  const fixedDeliveryCounts = [1, 2, 2, 3, 2, 0];
+  const deliveryCount = fixedDeliveryCounts[n - 1] ?? config.deliveries;
   const deliveries = base.deliveries.slice(0, deliveryCount);
   for (const spot of deliveryPool(city)) {
     if (deliveries.length >= deliveryCount) break;
@@ -47,7 +49,8 @@ export function missionData(n) {
   return {
     title: base.title ?? '',
     description: base.description ?? '',
-    pickup: config.loaded ? null : (base.pickup ?? defaultPickup(city)),
+    objective: base.objective ?? null,
+    pickup: n === 6 ? null : (config.loaded ? null : (base.pickup ?? defaultPickup(city))),
     deliveries,
     reward: config.reward,
     fuelPrice: config.fuelPrice,
@@ -86,5 +89,22 @@ export function completeMission(n) {
     requestSave(); // copie dans Firebase (cloudSave.js)
   } catch {
     // stockage indisponible : la progression n'est pas gardée
+  }
+}
+
+export function courseUnlocked() {
+  try {
+    return settings.unlockAll || localStorage.getItem(COURSE_STORAGE_KEY) === 'true';
+  } catch {
+    return settings.unlockAll;
+  }
+}
+
+export function unlockCourse() {
+  try {
+    localStorage.setItem(COURSE_STORAGE_KEY, 'true');
+    requestSave();
+  } catch {
+    // La progression reste active pour la session si le stockage est indisponible.
   }
 }
