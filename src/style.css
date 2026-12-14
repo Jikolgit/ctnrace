@@ -1431,7 +1431,7 @@ body.in-menu #notice {
 #info-popup {
   position: fixed;
   z-index: 40;
-  top: 12%;
+  top: calc(12% + 50px);
   left: 50%;
   width: min(225px, calc(100vw - 32px));
   overflow: hidden;
