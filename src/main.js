@@ -76,6 +76,12 @@ const gameOverTitle = document.getElementById('gameover-title');
 const finalDistance = document.getElementById('final-distance');
 const restartButton = document.getElementById('restart');
 const arrowLeft = document.getElementById('arrow-left');
+const touchLeftButton = document.getElementById('left');
+
+// Met en évidence la commande tactile gauche au départ de la première mission.
+function setLeftStartPrompt(active) {
+  touchLeftButton?.classList.toggle('start-prompt', active);
+}
 const arrowRight = document.getElementById('arrow-right');
 const arrowUturn = document.getElementById('arrow-uturn');
 const downButton = document.getElementById('down');
@@ -1316,6 +1322,7 @@ function endGame(reason = '') {
 
 function restart() {
   hideInfoPopup();
+  setLeftStartPrompt(false);
   clearTimeout(startInfoTimer);
   clearInterval(dialogueTypingTimer);
   dialogueTyping = false;
@@ -1875,7 +1882,10 @@ function startDeliveryDialogue() {
           : null;
   const onComplete =
     currentMission === 1
-      ? () => showInfoPopup('Appui ← pour aller sur la voie')
+      ? () => {
+          showInfoPopup('Appui ← pour aller sur la voie');
+          setLeftStartPrompt(true);
+        }
       : currentMission === 2 || currentMission === 4
         ? () => showStartHint(parkedSide, 'partir')
         : currentMission === 6
@@ -2201,7 +2211,10 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (event.key === 'r' || event.key === 'R') lookingBack = true;
-  else if (event.key === 'ArrowLeft') pressDirection(-1);
+  else if (event.key === 'ArrowLeft') {
+    setLeftStartPrompt(false);
+    pressDirection(-1);
+  }
   else if (event.key === 'ArrowRight') pressDirection(1);
   else if (event.key === 'ArrowDown') {
     event.preventDefault(); // pas de défilement de la page
@@ -2396,6 +2409,7 @@ for (const [id, action] of Object.entries(TOUCH_ACTIONS)) {
     event.preventDefault(); // pas de zoom / sélection / clic fantôme
     // Certains navigateurs refusent la vibration sans vrai geste utilisateur (et logguent une erreur).
     if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(BUTTON_VIBRATION);
+    if (id === 'left') setLeftStartPrompt(false);
     action();
   });
 }
