@@ -267,7 +267,7 @@ textarea {
   right: 0;
   display: flex;
   justify-content: center;
-  gap: 40px;
+  gap: 24px;
   pointer-events: none;
 }
 
@@ -276,7 +276,7 @@ textarea {
    Le masque suit la flèche retournée (gauche) ou tournée (demi-tour). */
 .turn-arrow {
   display: grid;
-  width: min(22vw, 140px);
+  width: min(19vw, 120px);
 }
 
 .turn-arrow[hidden] {
@@ -289,16 +289,15 @@ textarea {
 }
 
 .turn-arrow .base {
-  filter: grayscale(1) brightness(0.9);
+  opacity: 0.42;
+  filter: grayscale(1) brightness(0.95);
 }
 
 .turn-arrow .fill {
+  opacity: 1;
+  filter: drop-shadow(0 0 7px rgba(255, 212, 0, 0.5));
   -webkit-mask-image: linear-gradient(to right, #000 calc(var(--hold, 0) * 100%), transparent calc(var(--hold, 0) * 100%));
   mask-image: linear-gradient(to right, #000 calc(var(--hold, 0) * 100%), transparent calc(var(--hold, 0) * 100%));
-}
-
-#arrow-left {
-  transform: scaleX(-1);
 }
 
 /* Menu principal et écran des missions (inspirés de MineFun.io) : à gauche, la scène 3D visible (les motos s'y afficheront) ; à droite,
@@ -1345,7 +1344,7 @@ body.in-menu #unloading {
 /* Demi-tour : flèche en U (public/arrow-uturn.svg) entre les flèches de virage ; elle se remplit de gauche à
    droite, comme le chemin de la moto (montée, arc, descente) */
 #turn-arrows #arrow-uturn {
-  width: min(18vw, 110px);
+  width: min(19vw, 120px);
 }
 
 /* Demi-tour vers la gauche : flèche retournée (le remplissage part alors de la droite, toujours dans le sens du
