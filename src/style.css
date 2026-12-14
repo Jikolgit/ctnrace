@@ -204,6 +204,16 @@ textarea {
   transform: translateX(var(--r));
 }
 
+
+/* Clignotement doux de la flèche gauche : guide le joueur après le dialogue de la mission 1. */
+@keyframes left-start-pulse {
+  0%, 100% { background: rgba(0, 0, 0, 0.45); box-shadow: 0 0 0 rgba(255, 145, 55, 0); transform: translateX(calc(var(--r) * -1)) scale(1); }
+  50% { background: rgba(232, 100, 42, 0.95); box-shadow: 0 0 18px rgba(255, 145, 55, 0.85); transform: translateX(calc(var(--r) * -1)) scale(1.16); }
+}
+#touch-controls #left.start-prompt {
+  animation: left-start-pulse 1.15s ease-in-out infinite;
+}
+
 /* STOP (frein, à maintenir) au centre */
 #touch-controls #brake {
   width: var(--s);
@@ -2133,14 +2143,13 @@ body.in-shop #menu {
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
 }
 
-/* Écrans tactiles : le compteur monte de 60 px (un peu plus haut que le bas de la croix) et se rétrécit si l'écran est
-   étroit : il reste à gauche de la croix de direction (centrée) sans la toucher, et sous l'indication de départ */
+/* Écrans tactiles : compteur réduit de 25 %, aligné en bas à gauche de l'écran. */
 @media (hover: none) and (pointer: coarse) {
   #speedo {
     left: 8px;
-    bottom: calc(24px + 60px + env(safe-area-inset-bottom));
-    width: min(98px, calc(50vw - var(--pad) / 2 - 14px));
-    height: min(98px, calc(50vw - var(--pad) / 2 - 14px));
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    width: min(73.5px, calc((50vw - var(--pad) / 2 - 14px) * 0.75));
+    height: min(73.5px, calc((50vw - var(--pad) / 2 - 14px) * 0.75));
   }
 }
 
