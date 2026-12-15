@@ -91,7 +91,18 @@ const CITY_1_MISSIONS = [
   },
 ];
 
-export const MISSIONS = CITY_1_MISSIONS;
+// Les coordonnées de la ville 1 ont été agrandies de 50 % dans deliveryMap.js.
+// Les positions le long des rues doivent suivre la même échelle.
+const CITY_1_SCALE = 1.5;
+const scaleMissionPoint = (point) => ({ ...point, at: point.at * CITY_1_SCALE });
+const scaleMission = (mission) => ({
+  ...mission,
+  pickup: mission.pickup ? scaleMissionPoint(mission.pickup) : mission.pickup,
+  deliveries: mission.deliveries.map(scaleMissionPoint),
+  objective: mission.objective ? scaleMissionPoint(mission.objective) : mission.objective,
+});
+
+export const MISSIONS = CITY_1_MISSIONS.map(scaleMission);
 
 export const baseMission = (n) => MISSIONS[n - 1] ?? MISSIONS[0];
 
@@ -102,7 +113,10 @@ export const DEFAULT_FUEL_PRICE = 20; // Fric le plein à la station essence
 const DEFAULT_PICKUPS = {
   1: { name: 'Marché Dantokpa', road: 'Rue Bel Air', at: 470, side: -1 },
 };
-export const defaultPickup = (city) => DEFAULT_PICKUPS[city] ?? DEFAULT_PICKUPS[1];
+export const defaultPickup = (city) => {
+  const pickup = DEFAULT_PICKUPS[city] ?? DEFAULT_PICKUPS[1];
+  return scaleMissionPoint(pickup);
+};
 const poolOf = (city) => [
   ...new Map(
     MISSIONS.slice((city - 1) * MISSIONS_PER_CITY, city * MISSIONS_PER_CITY)

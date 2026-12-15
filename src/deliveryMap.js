@@ -1,5 +1,5 @@
 // Mode Livraison : réseaux de routes inspirés de Cotonou. Deux cartes : la 1 (ci-dessous : quartier Ségbeya /
-// Kpondehou / Akpakpa, 640 × 520 m) et la 2 (deliveryMap2.js : Cotonou et sa lagune, deux rives et deux ponts,
+// Kpondehou / Akpakpa, 960 × 780 m) et la 2 (deliveryMap2.js : Cotonou et sa lagune, deux rives et deux ponts,
 // 900 × 720 m) et la 3 (Cadjehoun / Haie Vive / Port, 960 × 720 m). setDeliveryMap(numéro) choisit la carte.
 // Repère de la carte, en mètres :
 // x vers l'est (droite), y vers le sud (bas), origine en haut à gauche. Toutes les rues sont droites
@@ -74,19 +74,34 @@ const DISTRICTS_1 = [
   { name: 'SENADE', x: 360, y: 335 },
 ];
 
+// La ville 1 est 50 % plus grande que son tracé d'origine (640 × 520 m).
+// Toutes ses coordonnées et distances sont agrandies ensemble pour conserver les proportions.
+const CITY_1_SCALE = 1.5;
+const scaleValue = (value) => value * CITY_1_SCALE;
+const scaleRoad = (road) => {
+  const scaled = { ...road };
+  for (const key of ['x', 'x1', 'x2', 'y', 'y1', 'y2']) {
+    if (scaled[key] !== undefined) scaled[key] = scaleValue(scaled[key]);
+  }
+  return scaled;
+};
+const scalePlace = (place) => ({ ...place, x: scaleValue(place.x), y: scaleValue(place.y) });
+const scaleStation = (station) => ({ ...station, at: scaleValue(station.at) });
+const scaleDistrict = (district) => ({ ...district, x: scaleValue(district.x), y: scaleValue(district.y) });
+
 // Les cartes. start : carrefour de départ du joueur et direction (0 = nord, 1 = est, 2 = sud, 3 = ouest), after =
 // mètres après la sortie du carrefour. water (facultatif) : bande d'eau nord-sud { x1, x2 } que seuls les ponts
 // (rues qui la traversent) franchissent. parks : zones d'herbe { x1, y1, x2, y2 } sans bâtiments (décor).
 const CITY_1 = {
-  width: 640,
-  height: 520,
-  start: { x: 240, y: 500, dir: 0, after: 6 }, // carrefour Rue 1451 × Route de l'Ouémé, vers le nord
+  width: 960,
+  height: 780,
+  start: { x: scaleValue(240), y: scaleValue(500), dir: 0, after: scaleValue(6) }, // carrefour Rue 1451 × Route de l'Ouémé, vers le nord
   water: null,
   parks: [],
-  roads: ROADS_1,
-  places: PLACES_1,
-  stations: STATIONS_1,
-  districts: DISTRICTS_1,
+  roads: ROADS_1.map(scaleRoad),
+  places: PLACES_1.map(scalePlace),
+  stations: STATIONS_1.map(scaleStation),
+  districts: DISTRICTS_1.map(scaleDistrict),
 };
 const MAPS = { 1: CITY_1, 2: CITY_2, 3: CITY_3 };
 

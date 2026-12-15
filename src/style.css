@@ -259,7 +259,7 @@ textarea {
   display: none;
 }
 
-/* Flèches de virage : clignotent à l'approche d'un carrefour (la gauche est l'image retournée) */
+/* Icônes de virage : clignotent à l'approche d'un carrefour. */
 #turn-arrows {
   position: fixed;
   top: 18%;
@@ -276,7 +276,7 @@ textarea {
    Le masque suit la flèche retournée (gauche) ou tournée (demi-tour). */
 .turn-arrow {
   display: grid;
-  width: min(19vw, 120px);
+  width: min(11vw, 70px);
 }
 
 .turn-arrow[hidden] {
@@ -1341,15 +1341,14 @@ body.in-menu #unloading {
   background: rgba(255, 255, 255, 0.28);
 }
 
-/* Demi-tour : flèche en U (public/arrow-uturn.svg) entre les flèches de virage ; elle se remplit de gauche à
+/* Demi-tour : icône centrale entre les flèches de virage ; elle se remplit de gauche à
    droite, comme le chemin de la moto (montée, arc, descente) */
 #turn-arrows #arrow-uturn {
-  width: min(19vw, 120px);
+  width: min(11vw, 70px);
 }
 
-/* Demi-tour vers la gauche : flèche retournée (le remplissage part alors de la droite, toujours dans le sens du
-   demi-tour) */
-#turn-arrows #arrow-uturn.to-left {
+/* Demi-tour vers la droite : l'image de base pointe à gauche, donc on la retourne. */
+#turn-arrows #arrow-uturn.to-right {
   transform: scaleX(-1);
 }
 
@@ -1456,6 +1455,19 @@ body.in-menu #info-popup {
 #info-popup.info-popup-hiding {
   animation: info-popup-exit 0.42s ease-in both;
   pointer-events: none;
+}
+
+body.info-popup-paused::after {
+  position: fixed;
+  z-index: 39;
+  inset: 0;
+  content: '';
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+#info-popup.info-popup-persistent .info-popup-progress {
+  display: none;
 }
 
 .info-popup-title {

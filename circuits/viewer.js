@@ -28,12 +28,16 @@ import {
   deleteCinematicClips,
 } from '../src/circuitCinematicStore.js';
 import { createCircuitTrack, createCircuitRoad, createCircuitLamps } from '../src/circuitTrack.js';
+import { buildGraph } from '../src/network.js';
+import { setDeliveryMap } from '../src/deliveryMap.js';
+import { createDeliveryCity } from '../src/deliveryCity.js';
 
 // Visualiseur / éditeur des circuits du mode Défi (/circuits) : le tracé vient du code du jeu (circuitTrack.js).
 // On peut poser plusieurs décors (château d'eau, station essence), les déplacer dans le plan X/Z au sol,
 // sélectionner un objet pour le retirer, puis sauvegarder la map pour qu'elle apparaisse en mode Défi.
 const canvas = document.getElementById('view');
 const status = document.getElementById('status');
+const mapDimensions = document.getElementById('map-dimensions');
 const chips = document.getElementById('chips');
 const decorTiles = document.getElementById('decor-tiles');
 const decorToggle = document.getElementById('decor-toggle');
@@ -160,6 +164,9 @@ scene.add(grid);
 const world = new THREE.Group(); // circuit seul (sans le sol), utilisé pour cadrer la caméra
 world.rotation.set(0, 0, 0);
 scene.add(world);
+const axesHelper = new THREE.AxesHelper(80);
+axesHelper.renderOrder = 10;
+scene.add(axesHelper);
 const decorRoot = new THREE.Group(); // décors posés, hors du cadrage automatique
 decorRoot.rotation.set(0, 0, 0);
 scene.add(decorRoot);
@@ -275,7 +282,12 @@ function loadObjectsFor(circuit) {
   for (const item of items.filter((entry) => entry.circuit === circuit)) {
     const template = templates.get(item.id);
     if (!template) continue;
-    const group = makeDecorObject(template, item.x, item.z, item.rotation ?? 0, item.scale ?? 1);
+    // Les anciennes poses de la ville 1 étaient enregistrées autour de (0, 0),
+    // qui se trouve hors de la zone utile de la carte.
+    const legacyCityOrigin = circuit === 'city_1' && item.x === 0 && item.z === 0;
+    const x = legacyCityOrigin ? 480 : item.x;
+    const z = legacyCityOrigin ? 390 : item.z;
+    const group = makeDecorObject(template, x, z, item.rotation ?? 0, item.scale ?? 1);
     decorRoot.add(group);
     objects.push({ id: item.id, group });
   }
@@ -287,8 +299,14 @@ function addDecor(id) {
   // Premier objet au centre ; les suivants en spirale dorée pour rester visibles les uns à côté des autres.
   const n = objects.length;
   const angle = n * 2.39996;
-  const radius = 6 * Math.sqrt(n);
-  const group = makeDecorObject(template, Math.cos(angle) * radius, Math.sin(angle) * radius);
+  const radius = (currentCircuit === 'city_1' ? 18 : 6) * Math.sqrt(n);
+  const centerX = currentCircuit === 'city_1' ? 480 : 0;
+  const centerZ = currentCircuit === 'city_1' ? 390 : 0;
+  const group = makeDecorObject(
+    template,
+    centerX + Math.cos(angle) * radius,
+    centerZ + Math.sin(angle) * radius
+  );
   decorRoot.add(group);
   const object = { id, group };
   objects.push(object);
@@ -1190,6 +1208,12 @@ const builders = {
     const road = createCircuitRoad(world, track);
     return { track, road };
   },
+  city_1: () => {
+    setDeliveryMap(1);
+    const graph = buildGraph();
+    const city = createDeliveryCity(world, graph, { buildings: false });
+    return { track: null, road: city };
+  },
 };
 
 let builtFor = null;
@@ -1268,6 +1292,12 @@ function selectCircuit(circuit) {
   }
   ({ track, road } = builder());
   builtFor = circuit.id;
+  const isCityMap = circuit.id === 'city_1';
+  grid.visible = !isCityMap;
+  ground.visible = !isCityMap;
+  axesHelper.position.set(isCityMap ? 480 : 0, 0.05, isCityMap ? 390 : 0);
+  mapDimensions.hidden = !isCityMap;
+  if (isCityMap) mapDimensions.textContent = '960 m × 780 m';
   addLamps();
   frame();
   loadObjectsFor(circuit.id);
@@ -1276,7 +1306,11 @@ function selectCircuit(circuit) {
   updateCinematicUI();
 }
 
-for (const circuit of CIRCUITS) {
+const editorCircuits = [
+  ...CIRCUITS,
+  { id: 'city_1', name: 'Ville 1 — Carte 3D' },
+];
+for (const circuit of editorCircuits) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = circuit.name;
@@ -1406,7 +1440,7 @@ if (import.meta.env.DEV) {
 }
 
 const requested = new URLSearchParams(location.search).get('circuit');
-selectCircuit(CIRCUITS.find((circuit) => circuit.id === requested) ?? CIRCUITS[0]);
+selectCircuit(editorCircuits.find((circuit) => circuit.id === requested) ?? editorCircuits[0]);
 
 new GLTFLoader().load(
   `${import.meta.env.BASE_URL}models.glb`,

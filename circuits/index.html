@@ -100,6 +100,24 @@
       #status[hidden] {
         display: none;
       }
+      #map-dimensions {
+        position: absolute;
+        top: 12px;
+        right: 14px;
+        z-index: 5;
+        margin: 0;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: rgba(31, 36, 42, 0.9);
+        color: var(--text);
+        font-size: 0.85rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      #map-dimensions[hidden] {
+        display: none;
+      }
       #editor-sections {
         position: absolute;
         left: 0;
@@ -566,6 +584,7 @@
     <main>
       <canvas id="view"></canvas>
       <p id="status">Chargement du circuit…</p>
+      <p id="map-dimensions" hidden></p>
       <div id="cinematic-video-wrap" hidden>
         <video id="cinematic-video" playsinline controls muted></video>
         <button type="button" id="cinematic-video-close" aria-label="Fermer la vidéo">×</button>

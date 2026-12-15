@@ -922,10 +922,10 @@ function updateArrows() {
   if (arrowRight.hidden === right) arrowRight.hidden = !right;
   const uturn = canUturn(leg);
   if (arrowUturn.hidden === uturn) arrowUturn.hidden = !uturn;
-  // Flèche en U dessinée vers la droite : retournée pour un demi-tour vers la gauche (depuis un couloir de droite,
-  // même règle que dans updateTurnHold)
-  const uturnLeft = uturn && player.position.x >= 0;
-  if (arrowUturn.classList.contains('to-left') !== uturnLeft) arrowUturn.classList.toggle('to-left', uturnLeft);
+  // L'icône back_ic est dessinée vers la gauche par défaut : on la retourne uniquement
+  // lorsque le demi-tour doit partir vers la droite.
+  const uturnRight = uturn && player.position.x < 0;
+  if (arrowUturn.classList.contains('to-right') !== uturnRight) arrowUturn.classList.toggle('to-right', uturnRight);
   // Les flèches sont invisibles ; pendant l'appui qui confirme un virage, celle du virage se remplit de sa
   // couleur, de la queue vers la pointe (--hold : 0 → 1, plein au bout de TURN_HOLD s, quand le virage est pris)
   const holdArrow = turnHold.dir === null ? null : HOLD_ARROWS[turnHold.dir];
@@ -1287,15 +1287,15 @@ async function hideLoaderWhenReady() {
 // Pause : le jeu se fige et le panneau Pause (Reprendre / Menu principal) remplace le bouton Pause
 let paused = false;
 
-function setPaused(value) {
+function setPaused(value, showPanel = true) {
   paused = value;
   if (paused) stopEngineAudio();
   else if (started && !gameOver && !inMenu) startEngineAudio();
   // Livraison : la distance parcourue n'est plus dans le HUD (remplacée par l'argent), elle est ici
   pauseDistance.textContent = `Distance parcourue : ${Math.floor(distance)} m`;
-  pausePanel.hidden = !paused;
+  pausePanel.hidden = !paused || !showPanel;
   pauseButton.hidden = paused;
-  if (paused) resumeButton.focus();
+  if (paused && showPanel) resumeButton.focus();
   else resumeButton.blur();
 }
 
@@ -1883,7 +1883,7 @@ function startDeliveryDialogue() {
   const onComplete =
     currentMission === 1
       ? () => {
-          showInfoPopup('Appui ← pour aller sur la voie');
+          showInfoPopup('Appui ← pour aller sur la voie', true);
           setLeftStartPrompt(true);
         }
       : currentMission === 2 || currentMission === 4
@@ -2140,7 +2140,10 @@ pauseButton.addEventListener('click', () => {
   togglePause();
   pauseButton.blur(); // évite que Espace / Entrée ne re-déclenche le bouton
 });
-resumeButton.addEventListener('click', () => setPaused(false));
+resumeButton.addEventListener('click', () => {
+  hideInfoPopup(true);
+  setPaused(false);
+});
 pauseMenuButton.addEventListener('click', showMenu);
 
 // Déplacement entre couloirs
@@ -2492,35 +2495,48 @@ function showNotice(text) {
 
 let infoPopupTimeout = 0;
 let infoPopupHideTimer = 0;
-function hideInfoPopup() {
+let infoPopupPausesGame = false;
+function hideInfoPopup(resumeGame = false) {
   clearTimeout(infoPopupTimeout);
   clearTimeout(infoPopupHideTimer);
+  document.body.classList.remove('info-popup-paused');
   if (infoPopup.hidden) return;
+  const shouldResume = resumeGame && infoPopupPausesGame;
+  infoPopupPausesGame = false;
   infoPopup.classList.remove('info-popup-visible');
+  infoPopup.classList.remove('info-popup-persistent');
   infoPopup.classList.add('info-popup-hiding');
   infoPopupHideTimer = setTimeout(() => {
     infoPopup.hidden = true;
     infoPopup.classList.remove('info-popup-hiding');
   }, 420);
+  if (shouldResume) setPaused(false);
 }
 
-function showInfoPopup(text) {
+function showInfoPopup(text, pauseGame = false) {
   clearTimeout(infoPopupTimeout);
   clearTimeout(infoPopupHideTimer);
+  infoPopupPausesGame = pauseGame;
   infoPopupMessage.textContent = text;
   infoPopup.hidden = false;
   infoPopup.classList.remove('info-popup-hiding');
+  infoPopup.classList.toggle('info-popup-persistent', pauseGame);
+  document.body.classList.toggle('info-popup-paused', pauseGame);
   // Relance l'animation d'entrée et la barre des cinq secondes à chaque nouvelle information.
   void infoPopup.offsetWidth;
   infoPopup.classList.add('info-popup-visible');
-  infoPopupTimeout = setTimeout(hideInfoPopup, 5000);
+  if (pauseGame) {
+    setPaused(true, false);
+    infoPopup.focus();
+  }
+  else infoPopupTimeout = setTimeout(hideInfoPopup, 5000);
 }
 
-infoPopup.addEventListener('click', hideInfoPopup);
+infoPopup.addEventListener('click', () => hideInfoPopup(true));
 infoPopup.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' && event.key !== ' ') return;
   event.preventDefault();
-  hideInfoPopup();
+  hideInfoPopup(true);
 });
 
 // Délai de la mission (Livraison, timeLimit dans missions.js) : chronomètre en haut au centre ; à 0, Game Over.

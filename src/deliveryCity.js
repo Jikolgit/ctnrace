@@ -139,7 +139,8 @@ function flatPlane(width, depth, uMax, vMax) {
 }
 
 // parent : groupe qui porte la ville (déplacé/tourné par main.js pour que le joueur reste en 0)
-export function createDeliveryCity(parent, graph) {
+export function createDeliveryCity(parent, graph, options = {}) {
+  const includeBuildings = options.buildings !== false;
   const group = new THREE.Group();
   parent.add(group);
 
@@ -211,6 +212,7 @@ export function createDeliveryCity(parent, graph) {
       Math.max(x1, x2) > lot.x1 && Math.min(x1, x2) < lot.x2 && Math.max(z1, z2) > lot.y1 && Math.min(z1, z2) < lot.y2
     );
   const building = (x1, x2, z1, z2, height) => {
+    if (!includeBuildings) return;
     if (onLot(x1, x2, z1, z2)) return;
     box(buildings[Math.floor(Math.random() * buildings.length)], x1, x2, z1, z2, height);
   };

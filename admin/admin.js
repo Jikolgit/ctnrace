@@ -227,6 +227,13 @@ addCircuitButton.addEventListener('click', () => {
   location.href = '/circuits/editor.html';
 });
 circuitLinks.append(addCircuitButton);
+const cityOneButton = document.createElement('button');
+cityOneButton.type = 'button';
+cityOneButton.textContent = 'Ville 1 — Carte 3D';
+cityOneButton.addEventListener('click', () => {
+  location.href = '/circuits/?circuit=city_1';
+});
+circuitLinks.append(cityOneButton);
 for (const circuit of CIRCUITS) {
   const button = document.createElement('button');
   button.type = 'button';
