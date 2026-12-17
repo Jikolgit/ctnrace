@@ -784,6 +784,8 @@ const circuitMinimap = createCircuitMinimap(document.getElementById('circuit-min
 // Placé dans circuitWorld (comme la piste), donc il suit le déplacement fictif du monde pendant la course.
 const circuitDecorGroup = new THREE.Group();
 circuitWorld.add(circuitDecorGroup);
+const deliveryDecorGroup = new THREE.Group();
+deliveryWorld.add(deliveryDecorGroup);
 const decorTemplates = new Map();
 let savedCircuitDecor = null; // null = pas encore reçu ; le jeu ne doit pas attendre le serveur pour démarrer
 function placeCircuitDecorIfReady() {
@@ -795,10 +797,20 @@ function placeCircuitDecorIfReady() {
     if (template) circuitDecorGroup.add(makeDecorObject(template, item.x, item.z, item.rotation ?? 0, item.scale ?? 1));
   }
 }
+function placeDeliveryDecorIfReady() {
+  if (!decorTemplates.size || !savedCircuitDecor) return;
+  for (const child of [...deliveryDecorGroup.children]) deliveryDecorGroup.remove(child);
+  for (const item of savedCircuitDecor) {
+    if (item.circuit !== 'city_1') continue;
+    const template = decorTemplates.get(item.id);
+    if (template) deliveryDecorGroup.add(makeDecorObject(template, item.x, item.z, item.rotation ?? 0, item.scale ?? 1));
+  }
+}
 // Chargement en arrière-plan : sur Vercel, un démarrage à froid de la fonction peut prendre plus d'une seconde.
 loadCircuitDecor().then((items) => {
   savedCircuitDecor = items;
   placeCircuitDecorIfReady();
+  placeDeliveryDecorIfReady();
 });
 
 // Cinématiques de départ : chargées en arrière-plan, comme le décor. Sans prise pour le circuit courant, le jeu
@@ -1161,6 +1173,7 @@ new GLTFLoader().load(
       decorTemplates.set(entry.id, prepareDecorTemplate(source, entry.style, decorMaterialsForGame));
     }
     placeCircuitDecorIfReady();
+    placeDeliveryDecorIfReady();
     // Lampadaire : retiré de la scène du joueur, gardé comme gabarit des lampadaires de la ville (streetLights.js)
     lampTemplate = moto.getObjectByName('lampadaire') ?? null;
     if (lampTemplate) {
@@ -1428,6 +1441,7 @@ function useCity(city) {
     object.material?.dispose?.();
   });
   deliveryWorld.clear();
+  deliveryWorld.add(deliveryDecorGroup);
   deliveryCity = fuelCans = deliveryPoints = stationPoints = guide = streetLights = traffic = null;
   stationsPlaced = false;
 }
@@ -1435,7 +1449,10 @@ function useCity(city) {
 // Ville fixe du mode Livraison, construite une seule fois par carte (au lancement : elle sert aussi de fond au menu)
 function buildDeliveryCity() {
   if (deliveryCity) return;
-  deliveryCity = createDeliveryCity(deliveryWorld, graph);
+  // La ville 1 est éditée depuis l'admin : les bâtiments générés automatiquement
+  // ne doivent pas remplacer la scène préparée dans la carte 3D.
+  deliveryCity = createDeliveryCity(deliveryWorld, graph, { buildings: builtMap !== 1 });
+  placeDeliveryDecorIfReady();
   fuelCans = createFuelCans(deliveryWorld, graph);
   deliveryPoints = createDeliveryPoints(deliveryWorld);
   stationPoints = createDeliveryPoints(deliveryWorld);

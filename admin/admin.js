@@ -213,8 +213,22 @@ const modelsRow = document.createElement('p');
 modelsRow.append(modelsButton);
 settingsForm.append(modelsRow);
 
-// Circuits du mode Défi (liste dans src/circuitCatalog.js) : un bouton par circuit, ouvert dans le visualiseur 3D
-// (/circuits/?circuit=…), comme « Voir les modèles 3D » pour les motos.
+// Cartes de ville et circuits du mode Défi : ouverts dans le visualiseur 3D
+// pour y poser les décors.
+const cityLinks = document.createElement('div');
+cityLinks.className = 'circuit-links';
+const cityTitle = document.createElement('h2');
+cityTitle.textContent = 'Cartes de ville';
+cityLinks.append(cityTitle);
+const cityOneButton = document.createElement('button');
+cityOneButton.type = 'button';
+cityOneButton.textContent = 'Ville 1 — Carte 3D';
+cityOneButton.addEventListener('click', () => {
+  location.href = '/circuits/?circuit=city_1';
+});
+cityLinks.append(cityOneButton);
+settingsForm.append(cityLinks);
+
 const circuitLinks = document.createElement('div');
 circuitLinks.id = 'circuit-links';
 const circuitTitle = document.createElement('h2');
@@ -222,18 +236,11 @@ circuitTitle.textContent = 'Circuits du mode Défi';
 circuitLinks.append(circuitTitle);
 const addCircuitButton = document.createElement('button');
 addCircuitButton.type = 'button';
-addCircuitButton.textContent = '＋ Ajouter';
+addCircuitButton.textContent = '＋ Ajouter un circuit';
 addCircuitButton.addEventListener('click', () => {
   location.href = '/circuits/editor.html';
 });
 circuitLinks.append(addCircuitButton);
-const cityOneButton = document.createElement('button');
-cityOneButton.type = 'button';
-cityOneButton.textContent = 'Ville 1 — Carte 3D';
-cityOneButton.addEventListener('click', () => {
-  location.href = '/circuits/?circuit=city_1';
-});
-circuitLinks.append(cityOneButton);
 for (const circuit of CIRCUITS) {
   const button = document.createElement('button');
   button.type = 'button';
